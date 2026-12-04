@@ -26,10 +26,6 @@
                      symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
     return FMSettingsNavigationRow(name,subtitle,symbol,badgeColor,self,action);
 }
-- (UIControl *)navigationRowSubtle:(NSString *)name subtitle:(NSString *)subtitle
-                           symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
-    return FMSettingsNavigationRowCustom(name,subtitle,symbol,badgeColor,YES,self,action);
-}
 - (BOOL)isSettingsRootVisible {
     return self.isViewLoaded && self.view.window && !self.view.window.hidden &&
         self.navigationController.topViewController==self && !self.isBeingDismissed &&

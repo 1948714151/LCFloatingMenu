@@ -468,7 +468,6 @@
         } else {
             SetPref(@"orbHandleStyle", @1);
         }
-        SetPref(@"orbDropletPull", @NO);
         [self applyHandleNote];
         [self applyVisibilityAnimated:YES];
         [self.preview reload];

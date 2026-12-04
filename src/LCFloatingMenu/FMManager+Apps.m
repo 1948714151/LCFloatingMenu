@@ -678,8 +678,6 @@
     // Persist before launch: classic switching may destroy this Guest process.
     [self persistAppsScroll];
     FMLog(@"switch-request",FMAppKey(target));
-    [context.events publish:@"orbit.guest.switchRequested"
-        payload:@{@"target":FMAppKey(target),@"guestID":guestID}];
     {
         typeof(self) manager=self;
         if(manager.launchGeneration!=generation || !manager.launchPending) {
@@ -747,8 +745,6 @@
         [self showMessage:@"不可安全切换" details:@"目标 App 不存在、已锁定、需要 JIT，或补丁需要在 LC 中重新签名。请先返回 LC 启动。"];
         return;
     }
-    [self.orbitContext.events publish:@"orbit.guest.switchRequested"
-                          payload:@{@"target":path,@"guestID":GuestID()}];
     NSError *error=nil;
     // The service revalidates eligibility before invoking LC's launcher.
     if(![LCOrbitGuestService launchGuestPath:path uuid:uuid error:&error]) {

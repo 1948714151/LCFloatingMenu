@@ -204,7 +204,6 @@ static NSDictionary *ReadValues(void) {
 - (void)removeObjectForKey:(NSString *)key { [self setObject:nil forKey:key]; }
 - (BOOL)boolForKey:(NSString *)key { id value=[self objectForKey:key];return [value respondsToSelector:@selector(boolValue)]?[value boolValue]:NO; }
 - (NSInteger)integerForKey:(NSString *)key { id value=[self objectForKey:key];return [value respondsToSelector:@selector(integerValue)]?[value integerValue]:0; }
-- (double)doubleForKey:(NSString *)key { id value=[self objectForKey:key];return [value respondsToSelector:@selector(doubleValue)]?[value doubleValue]:0; }
 - (NSString *)stringForKey:(NSString *)key { id value=[self objectForKey:key];return [value isKindOfClass:NSString.class]?value:nil; }
 - (NSArray *)arrayForKey:(NSString *)key { id value=[self objectForKey:key];return [value isKindOfClass:NSArray.class]?value:nil; }
 - (void)setBool:(BOOL)value forKey:(NSString *)key { [self setObject:@(value) forKey:key]; }

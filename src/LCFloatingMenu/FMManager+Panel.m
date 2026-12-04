@@ -66,8 +66,6 @@
 }
 - (void)announceDrawerState {
     FMLog(self.isOpen?@"menu-open":@"menu-close",nil);
-    [self.orbitContext.events publish:@"orbit.floatingMenu.visibility"
-                          payload:@{@"open":@(self.isOpen),@"guestID":GuestID()}];
     FMHaptic(UIImpactFeedbackStyleRigid,.45);
 }
 // A pull that was let go far enough: the state flips now, the spring finishes.
@@ -648,10 +646,6 @@
             [scroll setContentOffset:CGPointMake(0,MIN(MAX(0,offset),maxY)) animated:NO];
             self.appsScrollRestorePending=NO;
         });
-    } else {
-        // v1.3.2: settingsPage: 死页已删——buildPanel 只在 page==apps 时被调用
-        // （draw/openSettings 两条入口都先关面板），此分支不可达，保留空壳防御。
-        self.settingsScroll=scroll;
     }
     [self.overlayView addSubview:shadow];
     self.panel=shadow;

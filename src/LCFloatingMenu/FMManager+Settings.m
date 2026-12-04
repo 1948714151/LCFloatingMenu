@@ -429,7 +429,7 @@
     slider.value=FloatPref(key,def);slider.tag=tag;
     // One persisted write on release, not each frame (tag 12's preview follows
     // the thumb live in sliderChanged:, the write waits for appAlphaSliderReleased:).
-    if(tag==112||tag==12) slider.continuous=NO;
+    if(tag==12) slider.continuous=NO;
     slider.tintColor=FMAccent();
     [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
     if(tag==12) [slider addTarget:self action:@selector(appAlphaSliderReleased:)
@@ -667,7 +667,6 @@
         [label.trailingAnchor constraintLessThanOrEqualToAnchor:well.leadingAnchor constant:-8]
     ]];
     [row.heightAnchor constraintEqualToConstant:54].active=YES;
-    if(dark) self.darkColorWell=well; else self.lightColorWell=well;
     if(outRow) *outRow=row;
 }
 - (void)diyPage:(UIStackView*)s {
@@ -712,7 +711,6 @@
     for(NSDictionary *option in FMOrbStyleOptions()) SetPref(option[@"key"],option[@"default"]);
     for(NSDictionary *option in FMMenuStyleOptions()) SetPref(option[@"key"],option[@"default"]);
     SetPref(@"orbHandleStyle",@0);SetPref(@"orbScale",@(1.0));
-    SetPref(@"orbDropletPull",@NO);
     SetPref(@"idleAlpha",@(.72));SetPref(@"idleFade",@YES);
     SetPref(@"compactMode",@NO);SetPref(@"panelScale",@(1.0));
     SetPref(@"popAnimation",@0);SetPref(@"iconFrame",@NO);SetPref(@"glowLine",@YES);
@@ -1098,13 +1096,6 @@
         // Follow the thumb so the percent tracks it, but leave the write to release.
         CGFloat strength=round(Clamp(slider.value,0,1)*20)/20; // 5% steps keep the middle a real midpoint
         ((UILabel *)[slider.superview viewWithTag:1113]).text=FMHapticPercent(strength);
-        return;
-    }
-    if(slider.tag==112) {
-        CGFloat bottomGap=round(Clamp(slider.value,0,80));
-        slider.value=bottomGap;
-        SetPref(@"adaptiveDockBottomGap",@(bottomGap));
-        FMLog(@"adaptive-dock-position",[NSString stringWithFormat:@"bottom-gap=%.0f",bottomGap]);
         return;
     }
     if(slider.tag!=12) return;

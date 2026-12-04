@@ -55,11 +55,8 @@
 @property(nonatomic,assign) CGFloat panelContentScale;
 @property(nonatomic,assign) CGFloat panelFooterHeight;
 @property(nonatomic,assign) BOOL panelShowsHeader;
-@property(nonatomic,weak) UIColorWell *lightColorWell;
-@property(nonatomic,weak) UIColorWell *darkColorWell;
 @property(nonatomic,strong) UIView *dismissLayer;
 @property(nonatomic,strong) NSMutableArray<UIView*> *manageRows;
-@property(nonatomic,weak) UIScrollView *settingsScroll;
 @property(nonatomic,weak) UIScrollView *appsScroll;
 @property(nonatomic,weak) UIView *appsHeaderGlass;
 @property(nonatomic,copy) NSArray<UIView *> *appsHeaderTiles;
@@ -89,7 +86,6 @@
 @property(nonatomic,assign) BOOL appearanceRefreshPending;
 @property(nonatomic,assign) BOOL appearancePollScheduled;
 @property(nonatomic,assign) NSUInteger appearancePollGeneration;
-@property(nonatomic,assign) CGFloat settingsScrollOffset;
 @property(nonatomic,assign) CGFloat appsScrollOffset;
 @property(nonatomic,assign) CGFloat orbY;
 @property(nonatomic,assign) BOOL left;
@@ -142,8 +138,6 @@
 - (void)settingWheelLiveSlider:(UIStackView *)s title:(NSString *)title key:(NSString *)key
                            min:(CGFloat)min max:(CGFloat)max def:(CGFloat)def tag:(NSInteger)tag
                         format:(NSString *(^)(CGFloat))format hint:(NSString *)hintText;
-- (void)settingArcGapRow:(UIStackView *)s;
-- (void)settingIconSizeRow:(UIStackView *)s;
 - (NSString *)wheelIconSizeText:(CGFloat)value;
 - (void)applyWheelSettingsTo:(LCOrbitWheel *)wheel;
 // v1.3.1: the wheel's life cycle, shared by any driver (the edge handle today).
@@ -172,7 +166,6 @@
     CGPoint _panStartPoint;
     CGPoint _panOriginalCenter;
     CGRect _panOriginalOrbFrame;
-    BOOL _panUsesDroplet;
     BOOL _dropletPanelPrepared;
     BOOL _drawerSlideActive;
     CGPoint _drawerSlideRestCenter;
@@ -228,10 +221,6 @@
     BOOL _isPanning;
     NSDictionary *_panPreferences;
     __weak UIButton *_panOrb;
-    CADisplayLink *_dropletPullLink;
-    CGFloat _dropletPullTarget,_dropletOffsetTarget,_dropletPullShown,_dropletOffsetShown;
-    BOOL _dropletReleasePending;
-    NSUInteger _dropletReleaseFrames;
     // Bead <-> drawer morph. Progress 0 is the docked bead, 1 the open drawer;
     // a finger or a spring moves it, and every transition goes through it.
     FMNotchParams _morphBead,_morphDroplet,_morphDrawer;
@@ -246,7 +235,7 @@
     CFTimeInterval _morphTick;
     CADisplayLink *_morphLink;
     BOOL _morphCompact,_morphActive,_morphDragging,_morphOpening,_morphFromBead;
-    BOOL _drawDeferred,_panUsesMorph,_panelDragLive;
+    BOOL _drawDeferred,_panelDragLive;
     BOOL _popRevealed,_popStarted;
     // Long-press scrub: a glass lens over the app list.
     UIView *_scrubLens,*_scrubLabel;
@@ -457,7 +446,6 @@
 - (void)managePage:(UIStackView*)stack;
 - (void)guestTopInsetModeChanged:(UISegmentedControl *)control;
 - (void)perAppPage:(UIStackView*)s;
-- (void)multitaskModeChanged:(UISegmentedControl *)control;
 - (void)multitaskPresentationChanged:(UISegmentedControl *)control;
 - (void)switchChanged:(UISwitch*)sw;
 - (void)sliderChanged:(UISlider*)slider;

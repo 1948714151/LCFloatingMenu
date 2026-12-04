@@ -7,7 +7,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSDictionary *> *)pluginInventory;
 // Backwards-compatible one-tap sync of all loaded private global dylibs.
 + (NSArray<NSString *> *)eligibleNames;
-+ (NSString *)copyLoadedTweaksToShared;
 // Automatic sharing is explicitly authorized per local plugin, default off.
 // Legacy global opt-in is ignored; turning one plugin off keeps shared copies.
 + (BOOL)automaticSyncEnabledForPlugin:(NSString *)name;

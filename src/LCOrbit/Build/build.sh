@@ -24,7 +24,6 @@ xcrun clang "$BUILD_COMMIT_FLAG" -arch arm64 -isysroot "$SDK" -miphoneos-version
     "$ROOT/LCOrbit/Core/LCOrbitMultitaskUI.m" \
     "$ROOT/LCOrbit/Core/LCOrbitTaskSwitcher.m" \
     "$ROOT/LCOrbit/Core/LCOrbitHostSettings.m" \
-    "$ROOT/LCOrbit/Core/LCOrbitEventBus.m" \
     "$ROOT/LCOrbit/Core/LCOrbitOverlayManager.m" \
     "$ROOT/LCOrbit/Core/LCOrbitStorage.m" \
     "$ROOT/LCOrbit/Core/LCOrbitLog.m" \

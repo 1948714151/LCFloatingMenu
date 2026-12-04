@@ -32,12 +32,10 @@ FOUNDATION_EXPORT NSString *const LCOrbitMultitaskConfigurationChangedNotificati
 // still opened in a multitask window instead of LC's three host containers.
 + (BOOL)launchGuestForced:(NSDictionary *)guest error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)isCurrentGuest:(NSDictionary *)guest;
-+ (BOOL)togglePiPForActiveWindow:(NSError * _Nullable * _Nullable)error;
 // Close the actual AVKit PiP session, not the running Guest process.
 + (BOOL)isPiPActive;
 + (BOOL)stopPiPIfActive:(NSError * _Nullable * _Nullable)error;
 + (void)showHome;
-+ (BOOL)closeCurrentGuest;
 // Exact target close: no fallback to the foreground task or a namesake app.
 + (BOOL)isRunningGuest:(NSDictionary *)guest;
 + (BOOL)closeGuest:(NSDictionary *)guest error:(NSError * _Nullable * _Nullable)error;
@@ -54,9 +52,6 @@ FOUNDATION_EXPORT NSString *const LCOrbitMultitaskConfigurationChangedNotificati
 @interface LCOrbitMultitask (Presentation)
 + (BOOL)installHooksWithError:(NSError * _Nullable * _Nullable)error;
 + (void)refreshPresentation;
-// Legacy switch API: YES = v5 physical avoidance; NO = v6 Guest-owned top inset.
-+ (BOOL)usesAppTopInsetForBundle:(NSString *)bundle;
-+ (void)setUsesAppTopInset:(BOOL)enabled forBundle:(NSString *)bundle;
 // Per-App UI mode: 0=default full-window, 1=UIKit-safe-area experiment
 // (full viewport), 2=legacy physical avoidance (shrunk viewport).
 + (NSInteger)topInsetModeForBundle:(NSString *)bundle;

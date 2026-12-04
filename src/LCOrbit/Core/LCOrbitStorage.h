@@ -7,7 +7,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)removeObjectForKey:(NSString *)key;
 - (BOOL)boolForKey:(NSString *)key;
 - (NSInteger)integerForKey:(NSString *)key;
-- (double)doubleForKey:(NSString *)key;
 - (nullable NSString *)stringForKey:(NSString *)key;
 - (nullable NSArray *)arrayForKey:(NSString *)key;
 - (void)setBool:(BOOL)value forKey:(NSString *)key;

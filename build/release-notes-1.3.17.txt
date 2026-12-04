@@ -1,0 +1,25 @@
+1.3.17：纯清理版（行为零变化）
+================================
+
+本版一行功能都没改，只删了普查+逐条复核确认的死代码：
+
+- 1.3.2 删「水滴跟手」时剩下的 9 个死旗标/死变量（_panUsesDroplet、
+  _panUsesMorph、_dropletPullLink、_dropletPullTarget/OffsetTarget/
+  PullShown/OffsetShown、_dropletReleasePending、_dropletReleaseFrames）
+  和 2 处恒 NO 的死读取；
+- 3 个只剩声明、没有实现也没有调用的空壳方法声明
+  （settingArcGapRow: / settingIconSizeRow: / multitaskModeChanged:）；
+- 4 个没人读的死属性（settingsScrollOffset、settingsScroll、
+  lightColorWell、darkColorWell）；
+- 11 个零调用的公开方法（LCOrbitCore.registeredModuleIdentifiers、
+  LCOrbitGuestService.launchableApps、LCOrbitHost.isSupportedGuest、
+  LCOrbitMultitask 的 togglePiPForActiveWindow:/closeCurrentGuest/
+  requiresUpdatedNativeHost/usesAppTopInsetForBundle:/setUsesAppTopInset:、
+  LCOrbitTweakSync.copyLoadedTweaksToShared、LCOrbitPreferences.doubleForKey:、
+  LCOrbitTweakAudit.logPath）；
+- 整个没有任何订阅者的 LCOrbitEventBus 类（连同 4 处无人消费的发布调用）；
+- 两个没人创建的死设置残留：自适应 Dock 底部间隙滑杆的 sliderChanged
+  死分支（tag 112）与 adaptiveDockBottomGap / orbDropletPull 的写入。
+
+验证：dylib 仍是零导出符号、install name 不变；构建脚本的 6 项体检通过。
+装法与以前完全一样。

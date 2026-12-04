@@ -118,7 +118,6 @@
         return;
     }
     if(g.state==UIGestureRecognizerStateBegan) {
-        if(_dropletReleasePending) [self restoreDropletToOriginalAnimated:NO];
         [self stopDropletPull];
         // Grabbing the bead again while a let-go pull is still springing back
         // lets that finish at once, so this drag starts from the docked bead.
@@ -362,7 +361,7 @@
     // v1.3.2: 函数尾部原有的 Cancelled/Failed 处理块已删——语法上不可达（函数
     // 开头已对同样状态提前 return），其 droplet/morph 清理逻辑属于死旗标链。
     } @finally {
-        _panPreferences=(_isPanning || _dropletReleasePending)?FMSnapshot.values:nil;
+        _panPreferences=_isPanning?FMSnapshot.values:nil;
         FMEndPreferenceSnapshot();
         // _panPending is NOT cleared here: this block runs after every single pan
         // callback, including the one that bailed out before the finger had moved

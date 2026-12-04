@@ -381,7 +381,6 @@
     self.settingsWindow=nil;
     self.settingsNavigation=nil;
     self.settingsScreen=nil;
-    self.settingsScroll=nil;
     // The next scene/process may create a new manager instance.
     if(self.appsScroll) [self persistAppsScroll];
     self.appsScroll=nil;

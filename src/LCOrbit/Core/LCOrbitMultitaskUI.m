@@ -959,12 +959,6 @@ static void PiPStarting(id manager,SEL selector,id controller) {
 }
 
 @implementation LCOrbitMultitask (Presentation)
-+ (BOOL)requiresUpdatedNativeHost {
-    if(@available(iOS 16.1,*)) {} else return NO;
-    if(!UIApplication.sharedApplication.supportsMultipleScenes) return NO;
-    Class manager=HostClass(@"MultitaskWindowManager");
-    return ![manager respondsToSelector:NSSelectorFromString(@"orbitSupportsNativeTaskWindows")];
-}
 // Historical UI API reports the switch, not whether the Guest owns the inset.
 + (NSInteger)topInsetModeForBundle:(NSString *)bundle {
     if(PhysicalTopAvoidanceEnabled(bundle)) return 2;
@@ -990,18 +984,6 @@ static void PiPStarting(id manager,SEL selector,id controller) {
                        @"physicalTopAvoidanceEnabled":@(mode==2),
                        @"uikitSafeAreaExperiment":@(mode==1),
                        @"appOwnsTopInset":@(mode!=2)} kind:@"runtime"];
-    [self refreshPresentation];
-}
-+ (BOOL)usesAppTopInsetForBundle:(NSString *)bundle { return PhysicalTopAvoidanceEnabled(bundle); }
-+ (void)setUsesAppTopInset:(BOOL)enabled forBundle:(NSString *)bundle {
-    if(!bundle.length) return;
-    [LCOrbitStorage setObject:@(enabled) forKey:[@"guestOwnTopInset." stringByAppendingString:bundle] module:@"LCFloatingMenu"];
-    for(UIViewController *window in [self windows])
-        if([[(id)SceneController(window) bundleId] isEqual:bundle]) {
-            objc_setAssociatedObject(window,&GeometryLogKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(window,&UIKitSyncSignatureKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    [LCOrbitLog appendEvent:@"guest-top-inset-mode" details:@{@"guestBundle":bundle,@"physicalTopAvoidanceEnabled":@(enabled),@"appOwnsTopInset":@(GuestOwnsTopInset(bundle))} kind:@"runtime"];
     [self refreshPresentation];
 }
 + (BOOL)installHooksWithError:(NSError **)error {

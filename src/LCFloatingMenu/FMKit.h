@@ -6,7 +6,6 @@
 #import "../LCOrbit/Core/LCOrbitHost.h"
 #import "../LCOrbit/Core/LCOrbitStorage.h"
 #import "../LCOrbit/Core/LCOrbitLog.h"
-#import "../LCOrbit/Core/LCOrbitEventBus.h"
 #import "../LCOrbit/Core/LCOrbitOverlayManager.h"
 #import "../LCOrbit/Core/LCOrbitGuestService.h"
 #import "../LCOrbit/Core/LCOrbitMultitask.h"
@@ -36,7 +35,7 @@
 #endif
 
 // 版本号只在这里改；build\build-win.ps1 会读它命名输出目录。提交号由脚本从 git 自动嵌入。
-#define FM_MENU_VERSION @"1.3.16"
+#define FM_MENU_VERSION @"1.3.17"
 #ifndef FM_BUILD_COMMIT
 #define FM_BUILD_COMMIT @"unknown"
 #endif
