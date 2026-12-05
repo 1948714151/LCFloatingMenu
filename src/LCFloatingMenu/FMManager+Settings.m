@@ -607,6 +607,10 @@
     // 风格不一致，统一卡片化。
     NSArray *titles=@[@"跟随系统",@"日间模式",@"夜间模式"];
     UISegmentedControl *control=[[UISegmentedControl alloc] initWithItems:titles];
+    // 它是 holder 的普通 addSubview 子视图（不经过 UIStackView，UIKit 不会自动关
+    // autoresizing 翻译），漏了这行就会与下面的 leading/trailing/centerY 约束冲突，
+    // 布局退化成"缩在左上角、右侧一大片空白"。
+    control.translatesAutoresizingMaskIntoConstraints=NO;
     NSInteger selected=[HostDefaults() integerForKey:Pref(@"appearanceMode")];
     control.selectedSegmentIndex=(selected>=0 && selected<=2)?selected:0;
     control.accessibilityLabel=@"日间与夜间外观模式";

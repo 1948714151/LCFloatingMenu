@@ -294,6 +294,8 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     }
     if(FMHostUI() && [LCOrbitMultitask isEnabled]) {
         UISegmentedControl *presentation=[[UISegmentedControl alloc] initWithItems:@[@"iPhone",@"iPad"]];
+        // 同 appearanceModeControl：addSubview 到自建 holder，必须关 autoresizing 翻译。
+        presentation.translatesAutoresizingMaskIntoConstraints=NO;
         presentation.selectedSegmentIndex=[LCOrbitMultitask taskSwitcherPresentation];
         presentation.accessibilityLabel=@"任务呈现方式";
         [presentation addTarget:manager action:@selector(multitaskPresentationChanged:)
