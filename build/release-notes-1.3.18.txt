@@ -1,0 +1,24 @@
+1.3.18：修正横屏锁定的方向（禁灵动岛朝右）
+================================
+
+1.3.17 的「锁定禁右横屏」实际禁反了：它禁掉的是灵动岛朝左的横屏，
+放行的反而是灵动岛朝右——与开关文案和用户视角正好相反。根因是 iOS
+两套方向 API 的左右命名相反：UIInterfaceOrientationLandscapeLeft 的
+物理姿态恰恰是灵动岛朝右（充电口在左、灵动岛在屏幕右侧），
+LandscapeRight 才是灵动岛朝左。
+
+本版以灵动岛朝向为准，把 FMSystemHooks.m 里 4 处方向判断全部对调：
+
+- supportedInterfaceOrientations mask：锁定时 Portrait|LandscapeRight
+  （放行竖屏 + 灵动岛朝左，禁灵动岛朝右）；
+- preferredInterfaceOrientationForPresentation：设备转到灵动岛朝右时
+  锁定状态回落竖屏，解锁锁定后才放行；
+- shouldAutorotateToInterfaceOrientation：同步对调；
+- FMEnsureWindowOrientationLayout / fm_layoutSubviews 的横屏姿态判定
+  对调，避免锁定后窗口布局仍被强改成横屏。
+
+设置页改名：『左横屏自适应』→『横屏自适应』（行为不变，仍是总开关，
+关掉就锁死竖屏）；『锁定禁右横屏』文案不变，行为修正后与文案一致。
+两个开关默认都开时：竖屏 + 灵动岛朝左的横屏可用，灵动岛朝右被禁。
+
+装法与以前完全一样。

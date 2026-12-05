@@ -205,12 +205,12 @@
             [self note:@"后台保活是主动放假音频让系统不冻结任务；音乐保护是收拾它的副作用——LC 修改版自带的 CZFKeepAlive 会注入每个 App，这两个开关防止保活回前台时把真音乐掐掉（游客内的拦截常开，不受开关控制）。" in:s];
         }
         [self section:@"屏幕与旋转" sub:@"开启后跟随设备自由进入横屏自适应，播放视频时可保持屏幕常亮防息屏。" in:s];
-        UIView *sw1=[self switchRowWithTitle:@"左横屏自适应" key:@"unlockOrientation" defaultValue:YES tag:22];
+        UIView *sw1=[self switchRowWithTitle:@"横屏自适应" key:@"unlockOrientation" defaultValue:YES tag:22];
         UIView *sw2=[self switchRowWithTitle:@"锁定禁右横屏" key:@"lockBanRightLandscape" defaultValue:YES tag:24];
         UIView *sw3=[self switchRowWithTitle:@"保持屏幕常亮" key:@"keepScreenAwake" defaultValue:NO tag:23];
         UIView *rotCard=FMCreateGroupedCard(@[sw1,sw2,sw3],16);
         if(rotCard) [s addArrangedSubview:rotCard];
-        [self note:@"LiveContainer 右横屏有 BUG，默认禁止向右横屏，按需启用。" in:s];
+        [self note:@"「横屏自适应」是总开关：关掉就锁死竖屏。「锁定禁右横屏」禁的是灵动岛朝右的那个横屏（充电口在左、灵动岛在屏幕右侧），LiveContainer 这个方向有 BUG，默认锁定后仅保留竖屏与灵动岛朝左的横屏，按需启用。" in:s];
         [self spacer:s size:14];
         [self section:@"悬浮控件" sub:nil in:s];
         UIView *hideLand=[self switchRowWithTitle:@"横屏时自动隐藏" key:@"hideOrbLandscape" defaultValue:YES tag:36];
