@@ -374,7 +374,19 @@ class AppInfoProvider {
                                     screenHeight: screenBounds.height)
         
         let newFrame = CGRect(x: targetX, y: targetY, width: currentDockWidth, height: dockHeight)
-        
+
+        // 1.3.18.7: 诊断日志——真机再错位时，导出日志可直接看出窗口尺寸、
+        // 报告/修正后的安全区和最终 frame。
+        let si = self.safeAreaInsets
+        if let win = keyWindow {
+            NSLog("[LCFM] dock-frame win=%.0fx%.0f reportedInsets(t%.0f b%.0f l%.0f r%.0f) effective(t%.0f b%.0f l%.0f r%.0f) frame=(%.0f,%.0f,%.0f,%.0f) hidden=%@",
+                  win.bounds.width, win.bounds.height,
+                  win.safeAreaInsets.top, win.safeAreaInsets.bottom, win.safeAreaInsets.left, win.safeAreaInsets.right,
+                  si.top, si.bottom, si.left, si.right,
+                  newFrame.origin.x, newFrame.origin.y, newFrame.width, newFrame.height,
+                  self.isDockHidden ? "1" : "0")
+        }
+
         applyNewFrame(newFrame, for: hostingController, animated: animated)
     }
 
@@ -425,8 +437,17 @@ class AppInfoProvider {
     private func calculateTargetY(for currentFrame: CGRect, dockHeight: CGFloat, screenHeight: CGFloat) -> CGFloat {
         let safeAreaMinY = self.safeAreaInsets.top + Constants.dockVerticalMargin
         let safeAreaMaxY = screenHeight - self.safeAreaInsets.bottom - dockHeight - Constants.dockVerticalMargin
-        
-        if currentFrame.height > 0 {
+
+        // 1.3.18.7: 几何变了（转屏/假旋转安全区修正生效）就重新居中，不再保留
+        // 旧 Y——旧代码 desiredY=当前位置，转屏前被竖屏 insets 压偏的位置被
+        // 原样保留（钳制范围内），这就是横屏一直不对称的原因之一。几何没变
+        // 时才保留用户拖出来的位置。
+        let window = keyWindow
+        let geometryKey = "\(window?.bounds.width ?? 0)x\(window?.bounds.height ?? 0)|\(self.safeAreaInsets.top)|\(self.safeAreaInsets.bottom)|\(self.safeAreaInsets.left)|\(self.safeAreaInsets.right)"
+        let geometryChanged = geometryKey != lastGeometryKey
+        lastGeometryKey = geometryKey
+
+        if !geometryChanged && currentFrame.height > 0 {
             let desiredY = currentFrame.midY - dockHeight / 2
             return max(safeAreaMinY, min(safeAreaMaxY, desiredY))
         } else {
@@ -434,6 +455,8 @@ class AppInfoProvider {
             return max(safeAreaMinY, min(safeAreaMaxY, safeAreaCenterY - dockHeight / 2))
         }
     }
+
+    private var lastGeometryKey: String = ""
 
     private func applyNewFrame(_ newFrame: CGRect, for hostingController: UIHostingController<AnyView>, animated: Bool) {
         if animated {

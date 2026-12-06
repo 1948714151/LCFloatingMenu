@@ -101,6 +101,14 @@
        !isfinite(frame.size.width) || !isfinite(frame.size.height) ||
        frame.size.width<=0 || frame.size.height<=0) return;
     if(!CGRectEqualToRect(_window.frame,frame)) _window.frame=frame;
+    // 1.3.18.7: 假旋转根治——窗口 frame 已是横屏尺寸，但根视图的 bounds 可能
+    // 还是竖屏（UIKit 认为场景没旋转），层又跟随根视图，于是横屏里所有挂件
+    // （热区/抽屉/把手）被竖屏层裁掉。FM 侧单次纠层会被后续系统布局打回
+    // （层有自动伸缩、viewDidLayoutSubviews 会重设层 frame），只有把根视图
+    // 本身同步成窗口尺寸才治本。竖屏时两者相等，无操作。
+    if(_window.rootViewController.view &&
+       !CGSizeEqualToSize(_window.rootViewController.view.bounds.size,frame.size))
+        _window.rootViewController.view.frame=CGRectMake(0,0,frame.size.width,frame.size.height);
     CGRect bounds=_window.rootViewController.view.bounds;
     if(isfinite(bounds.size.width) && isfinite(bounds.size.height) && bounds.size.width>0 && bounds.size.height>0)
         for(UIView *layer in _modules.allValues) if(!CGRectEqualToRect(layer.frame,bounds)) layer.frame=bounds;
