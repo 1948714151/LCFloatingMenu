@@ -362,71 +362,73 @@
     self.orb=button;
     [self applyOrbUpdateIndicator];
 }
-// A parked bead leaves a 36-point transparent strip on the edge it was docked
-// to. 1.3.18.1: draw() rebuilds the strip every pass, so after a rotation it
-// always sits on the current-orientation edge (the old one-shot install kept
-// the portrait frame in landscape — the invisible strip drifted into mid-screen
-// and neither taps nor swipes could reach it). It is centered on the bead's own
-// last parked position (orbY/onLeft, same clamps as orbFrame), and an inward
-// swipe reveals just like a tap. The 点边缘或侧拉呼出 switch removes it entirely.
+// A parked bead leaves a 36-point transparent strip covering the FULL edge it
+// was docked to. 1.3.18.4 three root-cause fixes for the dead landscape reveal:
+// ① LC's forced landscape is a fake rotation (windows are frame-hacked, the
+//    overlay layer may still hold portrait bounds) — a hotspot laid out in
+//    window coordinates landed OUTSIDE the layer and could never be touched
+//    (the real reason every fix since 1.3.18.1 failed on device). The layer is
+//    now synced to the window size before the strip is placed.
+// ② The strip covers the whole edge height, so wherever the bead/handle was
+//    parked, any tap or pull on that edge hits it.
+// ③ The inward reveal uses a pan recognizer (horizontal-dominant, >=14pt
+//    inward) instead of a swipe — diagonal pulls count too.
+// The reveal is part of 横屏时自动隐藏 itself since 1.3.18.4 (no separate toggle).
 - (void)installEdgeHotspot {
-    if(!self.window || !BoolPref(@"edgeRevealOnHide",YES)) return;
-    CGRect bounds=self.window.bounds;
-    // 1.3.18.2 根因修复：贴哪条边必须跟「被藏起来的那个控件」走。轮盘把手模式
-    // 用它自己的 railLeft/railAnchor（此前误用微珠的 onLeft/orbY——两边设置不同
-    // 时热区装在另一条边上，点"原来的地方"永远点不到，这就是 1.3.18 起横屏
-    // 呼出失灵的真正原因）。
+    if(!self.window || !self.overlayView) return;
+    [self syncOverlayLayerToWindow];
+    CGRect windowBounds=self.window.bounds;
     BOOL handleMode=[self switchGestureIndex]==2;
     BOOL left=handleMode?[self edgeHandleLeft]:BoolPref(@"onLeft",NO);
-    // Invisible, so the target has to be generous: a thumb sliding along that edge
-    // must be able to find it without seeing anything.
     CGFloat width=36;
-    CGFloat height=MIN(360,MAX(240,CGRectGetHeight(bounds)*.5));
-    CGFloat x=left ? 0 : CGRectGetWidth(bounds)-width;
-    CGFloat centerY;
-    if(handleMode) {
-        // 把手自己的竖直定位：与 edgeHandleCenter 同一套数学（安全区+17 起算，
-        // railAnchor 占可用高度的比例）。
-        UIView *host=self.overlayView;
-        centerY=host.safeAreaInsets.top+17+Clamp(FloatPref(@"railAnchor",.5),.12,.88)
-                *[self edgeHandleUsableHeight];
-    } else {
-        // 微珠模式：对准 orbFrame 的数学（orbY 比例 + 同样的上下钳制）。
-        CGFloat top=MAX(25,self.window.safeAreaInsets.top+6);
-        CGFloat bottom=MAX(24,self.window.safeAreaInsets.bottom+8);
-        CGFloat latest=CGRectGetHeight(bounds)-height-bottom;
-        centerY=latest<top?CGRectGetHeight(bounds)*.5
-            :Clamp(CGRectGetHeight(bounds)*Clamp(FloatPref(@"orbY",.5),.1,.9),
-                   top+height*.5,latest+height*.5);
-    }
-    CGFloat mid=Clamp(centerY-height*.5,0,CGRectGetHeight(bounds)-height);
-    CGRect frame=CGRectMake(x,mid,width,height);
+    CGFloat x=left?0:CGRectGetWidth(windowBounds)-width;
+    CGRect frame=CGRectMake(x,0,width,CGRectGetHeight(windowBounds));
     if(!_edgeHotspot) {
         UIView *hot=[[UIView alloc] initWithFrame:frame];
         // Completely invisible: a parked bead leaves nothing on screen. The strip
         // is still there to be tapped, so one touch on that edge brings the bead back.
         hot.backgroundColor=UIColor.clearColor;
-        hot.alpha=1;
         hot.accessibilityLabel=@"呼出微珠";
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
             action:@selector(revealOrbFromHotspot)];
         tap.numberOfTapsRequired=1;
         [hot addGestureRecognizer:tap];
-        // 1.3.18.1: 朝屏幕内侧拉也能呼出（微珠停靠右边→往左滑，停靠左边→往右滑）。
-        UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self
-            action:@selector(revealOrbFromHotspot)];
-        swipe.direction=left?UISwipeGestureRecognizerDirectionRight
-                            :UISwipeGestureRecognizerDirectionLeft;
-        [hot addGestureRecognizer:swipe];
+        UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
+            action:@selector(edgeHotspotPan:)];
+        [hot addGestureRecognizer:pan];
         [self.overlayView addSubview:hot];
         _edgeHotspot=hot;
     } else {
         _edgeHotspot.frame=frame;
     }
+    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ screen %.0fx%.0f layer %.0fx%.0f",
+        left?@"left":@"right",CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
+        CGRectGetWidth(self.overlayView.bounds),CGRectGetHeight(self.overlayView.bounds)]);
+}
+// 侧拉呼出：拖动方向水平占优且朝屏幕内超过 14 点即触发（斜着拉也认）。
+- (void)edgeHotspotPan:(UIPanGestureRecognizer *)g {
+    if(g.state!=UIGestureRecognizerStateChanged) return;
+    CGPoint t=[g translationInView:g.view];
+    BOOL left=CGRectGetMinX(g.view.frame)<1;
+    CGFloat inward=left?t.x:-t.x;
+    if(fabs(t.x)>fabs(t.y) && inward>=14) [self revealOrbFromHotspot];
 }
 - (void)removeEdgeHotspot {
     [_edgeHotspot removeFromSuperview];
     _edgeHotspot=nil;
+}
+// 1.3.18.4: LC 的强制横屏是「假旋转」——窗口 frame 被直接改成横屏尺寸，但
+// 悬浮层的根视图可能还保持竖屏 bounds（updateFrame 会把层摆回根视图尺寸）。
+// 层比窗口小，按窗口坐标摆的子视图（热区/抽屉/把手）就落到层外：不可见、
+// hitTest 也被层边界裁掉——这正是横屏呼出热区一直收不到触摸的真正原因。
+// 每次布局都把层纠回窗口尺寸（竖屏时两者相等，无操作）。
+- (void)syncOverlayLayerToWindow {
+    if(!self.window || !self.overlayView) return;
+    CGSize windowSize=self.window.bounds.size;
+    if(!isfinite(windowSize.width) || !isfinite(windowSize.height) ||
+       windowSize.width<=0 || windowSize.height<=0) return;
+    if(!CGSizeEqualToSize(self.overlayView.bounds.size,windowSize))
+        self.overlayView.frame=self.window.bounds;
 }
 - (void)revealOrbFromHotspot {
     if(BoolPref(@"orbHidden",NO)) SetPref(@"orbHidden",@NO);

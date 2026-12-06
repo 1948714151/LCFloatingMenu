@@ -137,6 +137,9 @@
     if(!isfinite(sceneBounds.size.width) || !isfinite(sceneBounds.size.height) ||
        sceneBounds.size.width<=0 || sceneBounds.size.height<=0) return;
     [self.orbitContext.overlays updateFrame];
+    // 1.3.18.4: 假旋转下 updateFrame 可能把层摆回（竖屏的）根视图尺寸——
+    // 每次布局刷新都把层纠回窗口尺寸，横屏的把手/抽屉/热区才摆得下。
+    [self syncOverlayLayerToWindow];
     if(self.settingsWindow) {
         self.settingsWindow.frame=sceneBounds;
         [self updateSettingsContent];

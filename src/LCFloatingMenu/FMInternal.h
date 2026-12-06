@@ -285,6 +285,7 @@
 - (void)drawOrb;
 - (void)installEdgeHotspot;
 - (void)removeEdgeHotspot;
+- (void)syncOverlayLayerToWindow;
 - (void)revealOrbFromHotspot;
 - (void)holdPanel:(UILongPressGestureRecognizer *)gesture;
 - (void)draw;

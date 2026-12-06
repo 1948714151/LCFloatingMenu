@@ -214,11 +214,11 @@
         [self spacer:s size:14];
         [self section:@"悬浮控件" sub:nil in:s];
         UIView *hideLand=[self switchRowWithTitle:@"横屏时自动隐藏" key:@"hideOrbLandscape" defaultValue:YES tag:36];
-        // 1.3.18.1: 隐藏后点微珠原来的位置或朝内侧拉即呼出；关掉就只能转回竖屏恢复。
-        UIView *edgeReveal=[self switchRowWithTitle:@"点边缘或侧拉呼出" key:@"edgeRevealOnHide" defaultValue:YES tag:37];
-        UIView *hideCard=FMCreateGroupedCard(@[hideLand,edgeReveal],16);
+        // 1.3.18.4: 呼出热区并入「横屏时自动隐藏」本身，不再是独立开关——
+        // 隐藏时整条停靠边都是呼出区（点一下或朝屏幕内侧拉）。
+        UIView *hideCard=FMCreateGroupedCard(@[hideLand],16);
         if(hideCard) [s addArrangedSubview:hideCard];
-        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。隐藏后一块看不见的热区贴在微珠原来的位置：点一下或朝屏幕内侧拉即呼出，转回竖屏也自动恢复。「点边缘或侧拉呼出」关掉后热区随之消失，只能转回竖屏恢复。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
+        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。隐藏后它停靠的那条边整条都是呼出区：点一下或朝屏幕内侧拉即呼出，转回竖屏也自动恢复。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
         [self spacer:s size:10];
         [self settingHapticSlider:s];
         [self spacer:s size:14];
@@ -1049,8 +1049,6 @@
         case 41:key=@"audioGuardEnabled";break;
         case 42:key=@"audioSceneGuardEnabled";break;
         case 36:key=@"hideOrbLandscape";break;
-        // 1.3.18.1: 隐藏后点边缘/侧拉呼出的开关。
-        case 37:key=@"edgeRevealOnHide";break;
         case 45:key=@"wheelDirectHome";break;
         case 58:key=@"edgeHandleAutoFade";break;
         // v1.3.4: 第二圈（轮盘行为分组，见 FMWheelSettingsController）。
@@ -1075,8 +1073,6 @@
         [self updateSettingsContent];
     }
     if(sw.tag==36) [self draw];
-    // 1.3.18.1: 开→立刻装回热区，关→立刻拆掉，不用等转屏/重画。
-    if(sw.tag==37) [self draw];
     if(sw.tag==58) {
         FMLog(@"edge-wheel",sw.isOn?@"auto-fade on":@"auto-fade off");
         // v1.3.12: 停手多久/淡化透明度两行只在开关开着时存在——轮盘设置
