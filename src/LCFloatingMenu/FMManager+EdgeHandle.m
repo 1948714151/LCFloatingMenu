@@ -49,15 +49,16 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
 // 的尺寸对不上时蒙版会整个失效，玻璃渲染成一条白色矩形（首版的 bug）。这里
 // 照它的 collapsed 分支，用把手自己的规格生成轮廓，蒙版自带 frame。
 - (void)edgeHandleBuildVisualInView:(UIView *)hit left:(BOOL)left {
-    // 把手自己的规格：凸出宽度/长度可调；软硬/圆角跟微珠设置。
-    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FloatPref(@"edgeHandleReach",22),14,34),
-                                         Clamp(FloatPref(@"edgeHandleLength",56),40,120),
+    // 把手自己的规格：凸出宽度/长度可调（v1.3.18.2 起横竖屏各一套）；
+    // 软硬/圆角跟微珠设置。
+    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+                                         Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                          FMOrbStyleValue(@"orbSoftness"),
                                          FMOrbHandleIsCapsule(),
                                          FMOrbStyleValue(@"orbCapsuleCorner"));
     CGSize size=FMHandleFrameSize(m);
     // 透明度：微珠浓度 × 这个系数（默认 50% = 比微珠清透一半）。
-    CGFloat alpha=Clamp(FloatPref(@"edgeHandleAlpha",.5),.2,1);
+    CGFloat alpha=Clamp(FMHandleFloat(self.window,@"edgeHandleAlpha",.5),.2,1);
     // 贴墙摆：左边贴热区左缘，右边贴热区右缘，垂直居中。
     CGRect f=CGRectMake(left?0:hit.bounds.size.width-size.width,
                         (hit.bounds.size.height-size.height)*.5,

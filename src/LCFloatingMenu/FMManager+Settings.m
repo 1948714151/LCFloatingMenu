@@ -532,6 +532,10 @@
 - (void)valueSliderChanged:(UISlider*)slider {
     NSString *key=[self valueSliderKeyForTag:slider.tag];
     if(!key) return;
+    // v1.3.18.2: 把手三滑杆横竖屏分套——落值写当前方向自己的键（竖屏原名，
+    // 横屏 land. 前缀），跟手机方向走。
+    if(slider.tag==55||slider.tag==56||slider.tag==57)
+        key=FMHandleKey(slider.window?:self.window,key);
     // 1.1.5: the hold-length slider steps in 0.05 s; 1.1.7: keep-alive minutes
     // step in 5; v1.3: the wheel's belly steps in 0.05; v1.3.1: the handle's
     // alpha sliders step in 5%; the others stay whole points.

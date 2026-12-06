@@ -35,10 +35,17 @@
 #endif
 
 // 版本号只在这里改；build\build-win.ps1 会读它命名输出目录。提交号由脚本从 git 自动嵌入。
-#define FM_MENU_VERSION @"1.3.18.1"
+#define FM_MENU_VERSION @"1.3.18.2"
 #ifndef FM_BUILD_COMMIT
 #define FM_BUILD_COMMIT @"unknown"
 #endif
+
+// v1.3.18.2: 轮盘把手三滑杆（凸出宽度/长度/透明度）横竖屏分套。
+// 方向=窗口宽>高；横屏读写加 "land." 前缀的键。读不到回落竖屏键（沿用现值）。
+// window 传 nil 时按活跃场景兜底，再不行当竖屏。
+extern BOOL FMWindowIsLandscape(UIWindow *window);
+extern NSString *FMHandleKey(UIWindow *window, NSString *base);
+extern CGFloat FMHandleFloat(UIWindow *window, NSString *base, CGFloat def);
 
 // 1.1.5: hold length comes from the "长按时长" slider (holdOpenSeconds); this
 // reads it fresh each call. Always within 0.10–2.00 s, default 0.35.

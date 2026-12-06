@@ -177,6 +177,15 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 // 把手样式：v1.3.7 加实时预览卡片（真实把手同款画法），三滑杆拖动时
 // 预览当场变形/变透明（不等松手）；松手才写入偏好。凸出宽度/长度/透明度。
 - (void)addHandleRows:(UIStackView *)rows manager:(FMManager *)manager {
+    // v1.3.18.2: 横竖屏分套——进页时手机在哪个方向，这三根滑杆调的就是哪套
+    // （横屏写 land. 前缀键）。横屏那套没调过时滑杆显示竖屏现值（沿用现值）。
+    UIWindow *win=self.view.window?:manager.window;
+    NSString *reachKey=FMHandleKey(win,@"edgeHandleReach");
+    NSString *lengthKey=FMHandleKey(win,@"edgeHandleLength");
+    NSString *alphaKey=FMHandleKey(win,@"edgeHandleAlpha");
+    CGFloat reachDef=FMHandleFloat(win,@"edgeHandleReach",22);
+    CGFloat lengthDef=FMHandleFloat(win,@"edgeHandleLength",56);
+    CGFloat alphaDef=FMHandleFloat(win,@"edgeHandleAlpha",.5);
     // 预览卡片：卡片当「屏幕」，把手按当前设置画在中间。拖滑杆时实时重建。
     UIView *previewHost=[UIView new];
     previewHost.translatesAutoresizingMaskIntoConstraints=NO;
@@ -187,15 +196,16 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     previewHost.clipsToBounds=YES;
     self.handlePreviewHost=previewHost;
     [self add:previewHost to:rows group:FMWheelGroupHandle];
-    [self add:[self handleRow:manager title:@"凸出宽度" key:@"edgeHandleReach" min:14 max:34 def:22 tag:55
+    [self add:[self handleRow:manager title:@"凸出宽度" key:reachKey min:14 max:34 def:reachDef tag:55
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}]
         to:rows group:FMWheelGroupHandle];
-    [self add:[self handleRow:manager title:@"长度" key:@"edgeHandleLength" min:40 max:120 def:56 tag:56
+    [self add:[self handleRow:manager title:@"长度" key:lengthKey min:40 max:120 def:lengthDef tag:56
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}]
         to:rows group:FMWheelGroupHandle];
-    [self add:[self handleRow:manager title:@"透明度" key:@"edgeHandleAlpha" min:0.20 max:1.00 def:0.50 tag:57
+    [self add:[self handleRow:manager title:@"透明度" key:alphaKey min:0.20 max:1.00 def:alphaDef tag:57
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f%%",v*100];}]
         to:rows group:FMWheelGroupHandle];
+    [manager note:@"这三根滑杆横屏、竖屏各记一套：进设置时手机竖着调的就是竖屏的值，横着调的就是横屏的值。横屏第一次调之前先沿用竖屏的现值，动过之后两套彻底分开。" in:rows];
 }
 
 // 预览刷新：按三个滑杆的当前显示值（拖动中未写入的值也生效）重建把手。
@@ -204,9 +214,10 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     UIView *host=self.handlePreviewHost;
     if(!host) return;
     FMManager *manager=[FMManager shared];
-    CGFloat reach=Clamp(FloatPref(@"edgeHandleReach",22),14,34);
-    CGFloat length=Clamp(FloatPref(@"edgeHandleLength",56),40,120);
-    CGFloat alpha=Clamp(FloatPref(@"edgeHandleAlpha",.5),.2,1);
+    // v1.3.18.2: 预览按当前方向那套规格画（与真实把手同源 FMHandleFloat）。
+    CGFloat reach=Clamp(FMHandleFloat(self.view.window,@"edgeHandleReach",22),14,34);
+    CGFloat length=Clamp(FMHandleFloat(self.view.window,@"edgeHandleLength",56),40,120);
+    CGFloat alpha=Clamp(FMHandleFloat(self.view.window,@"edgeHandleAlpha",.5),.2,1);
     if(tag==55) reach=Clamp(value,14,34);
     else if(tag==56) length=Clamp(value,40,120);
     else if(tag==57) alpha=Clamp(value,.2,1);

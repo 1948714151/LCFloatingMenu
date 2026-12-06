@@ -372,19 +372,34 @@
 - (void)installEdgeHotspot {
     if(!self.window || !BoolPref(@"edgeRevealOnHide",YES)) return;
     CGRect bounds=self.window.bounds;
-    // The sliver sits on whichever edge the bead was docked to, so it is found
-    // where the hand already expects the bead to be.
-    BOOL left=BoolPref(@"onLeft",NO);
+    // 1.3.18.2 根因修复：贴哪条边必须跟「被藏起来的那个控件」走。轮盘把手模式
+    // 用它自己的 railLeft/railAnchor（此前误用微珠的 onLeft/orbY——两边设置不同
+    // 时热区装在另一条边上，点"原来的地方"永远点不到，这就是 1.3.18 起横屏
+    // 呼出失灵的真正原因）。
+    BOOL handleMode=[self switchGestureIndex]==2;
+    BOOL left=handleMode?[self edgeHandleLeft]:BoolPref(@"onLeft",NO);
     // Invisible, so the target has to be generous: a thumb sliding along that edge
     // must be able to find it without seeing anything.
     CGFloat width=36;
     CGFloat height=MIN(360,MAX(240,CGRectGetHeight(bounds)*.5));
     CGFloat x=left ? 0 : CGRectGetWidth(bounds)-width;
-    CGFloat top=MAX(25,self.window.safeAreaInsets.top+6);
-    CGFloat bottom=MAX(24,self.window.safeAreaInsets.bottom+8);
-    CGFloat latest=CGRectGetHeight(bounds)-height-bottom;
-    CGFloat mid=latest<top?(CGRectGetHeight(bounds)-height)*.5
-        :Clamp(CGRectGetHeight(bounds)*Clamp(FloatPref(@"orbY",.5),.1,.9)-height*.5,top,latest);
+    CGFloat centerY;
+    if(handleMode) {
+        // 把手自己的竖直定位：与 edgeHandleCenter 同一套数学（安全区+17 起算，
+        // railAnchor 占可用高度的比例）。
+        UIView *host=self.overlayView;
+        centerY=host.safeAreaInsets.top+17+Clamp(FloatPref(@"railAnchor",.5),.12,.88)
+                *[self edgeHandleUsableHeight];
+    } else {
+        // 微珠模式：对准 orbFrame 的数学（orbY 比例 + 同样的上下钳制）。
+        CGFloat top=MAX(25,self.window.safeAreaInsets.top+6);
+        CGFloat bottom=MAX(24,self.window.safeAreaInsets.bottom+8);
+        CGFloat latest=CGRectGetHeight(bounds)-height-bottom;
+        centerY=latest<top?CGRectGetHeight(bounds)*.5
+            :Clamp(CGRectGetHeight(bounds)*Clamp(FloatPref(@"orbY",.5),.1,.9),
+                   top+height*.5,latest+height*.5);
+    }
+    CGFloat mid=Clamp(centerY-height*.5,0,CGRectGetHeight(bounds)-height);
     CGRect frame=CGRectMake(x,mid,width,height);
     if(!_edgeHotspot) {
         UIView *hot=[[UIView alloc] initWithFrame:frame];

@@ -15,6 +15,30 @@ NSTimeInterval FMHoldOpenSeconds(void) {
     if(!(v>=0.10 && v<=2.00)) v=0.35;
     return v;
 }
+// v1.3.18.2: 轮盘把手横竖屏分套的方向判定与键名。方向优先看给的窗口
+// （宽>高），nil 时找活跃场景的坐标空间，再不行按竖屏处理。
+BOOL FMWindowIsLandscape(UIWindow *window) {
+    if(window) return CGRectGetWidth(window.bounds)>CGRectGetHeight(window.bounds);
+    UIWindowScene *scene=FMStyleScene;
+    if(!scene) {
+        for(UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if([s isKindOfClass:UIWindowScene.class] &&
+               s.activationState==UISceneActivationStateForegroundActive) { scene=(UIWindowScene *)s; break; }
+        }
+    }
+    if(scene) return CGRectGetWidth(scene.coordinateSpace.bounds)>CGRectGetHeight(scene.coordinateSpace.bounds);
+    return NO;
+}
+// 横屏套的键名（竖屏就是原名，老配置不动）。
+NSString *FMHandleKey(UIWindow *window, NSString *base) {
+    return FMWindowIsLandscape(window)?[@"land." stringByAppendingString:base]:base;
+}
+// 读分套值：竖屏读原名；横屏读 "land." 键，没存过回落竖屏现值（沿用现值），
+// 再回落出厂默认。写则总是写当前方向自己的键，调过之后两套才彻底分开。
+CGFloat FMHandleFloat(UIWindow *window, NSString *base, CGFloat def) {
+    if(!FMWindowIsLandscape(window)) return FloatPref(base,def);
+    return FloatPref([@"land." stringByAppendingString:base],FloatPref(base,def));
+}
 // Sentinel payload for the wheel entry that leaves the current app and goes
 // back to the desktop.
 NSString *const FMWheelHomePayload=@"__fm.wheel.home__";
@@ -1336,8 +1360,9 @@ UIImage *FMGuestIconSized(NSDictionary *app, CGFloat pixels) {
 // 贴屏幕边一侧不加（手指摸不到屏幕外）。
 @implementation FMEdgeHandleHitView
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
-    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FloatPref(@"edgeHandleReach",22),14,34),
-                                          Clamp(FloatPref(@"edgeHandleLength",56),40,120),
+    // v1.3.18.2: 与可视层同源（FMHandleFloat）——横屏用横屏那套规格。
+    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+                                          Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                           FMOrbStyleValue(@"orbSoftness"),
                                           FMOrbHandleIsCapsule(),
                                           FMOrbStyleValue(@"orbCapsuleCorner"));
