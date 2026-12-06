@@ -82,6 +82,383 @@ static IMP OriginalBringToFront;
 static IMP OriginalMinimize;
 static IMP OriginalPiPStopped;
 static IMP OriginalPiPStarting;
+// Per-class original IMPs of startPictureInPicture and the three AVPictureInPictureController
+// inits, keyed by "ClassName/selector": AVKit ships private subclasses that override the
+// public methods, and bypassing must call back the implementation each hooked class
+// actually replaced.
+static NSMutableDictionary<NSString *,NSValue *> *OrbitPipOriginalImps;
+static char OrbitPipRestoreKey;
+static UIViewController *SceneController(UIViewController *window);
+static Class HostClass(NSString *name);
+
+// Standard PiP (playerLayer / sampleBufferDisplayLayer content source) cannot
+// render inside LC's multitask windows: the guest surface lives in LC's custom
+// window hierarchy, so AVKit's layer hand-off to the system PiP window draws
+// nothing — controls and audio keep working while the picture stays black (it
+// renders fine for plain single-container launches, whose windows are standard).
+// LC's own video-call PiP mirrors the live guest surface and does render, so a
+// guest-initiated standard start is redirected there while a multitask guest is
+// active. Single-container launches find no active multitask window and keep the
+// original path.
+extern BOOL BoolPref(NSString *key,BOOL def);
+
+static BOOL OrbitStandardPiPSource(id controller) {
+    // LC's own video-call controller is never hijacked (loop guard), even if the
+    // source sniffing below ever mis-classifies it.
+    id manager=HostClass(@"PiPManager");
+    id own=manager?((id(*)(id,SEL))objc_msgSend)(manager,NSSelectorFromString(@"shared")):nil;
+    id ownController=(own && [own respondsToSelector:NSSelectorFromString(@"pipController")])?
+        ((id(*)(id,SEL))objc_msgSend)(own,NSSelectorFromString(@"pipController")):nil;
+    if(ownController && controller==ownController) return NO;
+    SEL sourceSel=NSSelectorFromString(@"contentSource");
+    if(![controller respondsToSelector:sourceSel]) return NO;
+    id source=((id(*)(id,SEL))objc_msgSend)(controller,sourceSel);
+    if(!source) return NO;
+    SEL viewSel=NSSelectorFromString(@"sourceView");
+    if([source respondsToSelector:viewSel])
+        return ((id(*)(id,SEL))objc_msgSend)(source,viewSel)==nil;
+    return NO;
+}
+
+// The source view only drives the expand/collapse transition, so the guest's
+// surface (or any on-screen root) suffices.
+static UIView *OrbitGuestSourceView(void) {
+    id window=[LCOrbitMultitask activeWindow];
+    UIViewController *scene=window?SceneController(window):nil;
+    SEL contentSel=NSSelectorFromString(@"contentView");
+    if(scene && [scene respondsToSelector:contentSel]) {
+        UIView *content=((id(*)(id,SEL))objc_msgSend)(scene,contentSel);
+        if(content) return content;
+    }
+    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+        if([scene isKindOfClass:UIWindowScene.class] && scene.activationState==UISceneActivationStateForegroundActive)
+            for(UIWindow *window in ((UIWindowScene *)scene).windows)
+                if(window.rootViewController.view) return window.rootViewController.view;
+    return nil;
+}
+
+// Build a video-call controller whose mirror container hosts the guest's video
+// layer itself, so the system PiP window renders the real picture. The layer is
+// detached from the player page and returned there on PiP stop via notification.
+// Every object is created before the layer is detached, so a failure anywhere
+// leaves the player page untouched.
+static id OrbitVideoCallReplacement(Class controllerClass,CALayer *videoLayer) {
+    @try {
+        if(!videoLayer || !controllerClass) return nil;
+        CGSize size=videoLayer.bounds.size;
+        if(size.width<8 || size.height<8)
+            size=CGSizeMake(390,220);
+        UIView *sourceView=OrbitGuestSourceView();
+        Class callVCClass=NSClassFromString(@"AVPictureInPictureVideoCallViewController");
+        Class sourceClass=NSClassFromString(@"AVPictureInPictureControllerContentSource");
+        SEL sourceInit=NSSelectorFromString(@"initWithActiveVideoCallSourceView:contentViewController:");
+        SEL ctrlInit=NSSelectorFromString(@"initWithContentSource:");
+        if(!callVCClass || !sourceClass || !sourceView ||
+           ![sourceClass instancesRespondToSelector:sourceInit] ||
+           ![controllerClass instancesRespondToSelector:ctrlInit]) {
+            [LCOrbitLog appendEvent:@"pip-hijack" details:@{@"result":@"api-unavailable"} kind:@"runtime"];
+            return nil;
+        }
+        id callVC=((id(*)(id,SEL))objc_msgSend)(callVCClass,@selector(alloc));
+        callVC=((id(*)(id,SEL))objc_msgSend)(callVC,@selector(init));
+        if(!callVC) return nil;
+        if([callVC respondsToSelector:NSSelectorFromString(@"setPreferredContentSize:")])
+            ((void(*)(id,SEL,CGSize))objc_msgSend)(callVC,NSSelectorFromString(@"setPreferredContentSize:"),size);
+        id source=((id(*)(id,SEL))objc_msgSend)(sourceClass,@selector(alloc));
+        source=((id(*)(id,SEL,id,id))objc_msgSend)(source,sourceInit,sourceView,callVC);
+        if(!source) return nil;
+        id controller=((id(*)(id,SEL))objc_msgSend)(controllerClass,@selector(alloc));
+        controller=((id(*)(id,SEL,id))objc_msgSend)(controller,ctrlInit,source);
+        if(!controller) return nil;
+        // All objects ready: only now detach the layer into the mirror container.
+        CALayer *oldSuper=videoLayer.superlayer;
+        NSUInteger oldIndex=oldSuper?[oldSuper.sublayers indexOfObjectIdenticalTo:videoLayer]:NSNotFound;
+        [videoLayer removeFromSuperlayer];
+        UIView *container=[UIView new];
+        container.userInteractionEnabled=NO;
+        container.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        container.layer.bounds=(CGRect){CGPointZero,size};
+        container.frame=(CGRect){CGPointZero,size};
+        videoLayer.frame=(CGRect){CGPointZero,size};
+        [container.layer addSublayer:videoLayer];
+        [((UIViewController *)callVC).view addSubview:container];
+        objc_setAssociatedObject(controller,&OrbitPipRestoreKey,
+            @{@"layer":videoLayer,@"superlayer":oldSuper?:[NSNull null],
+              @"index":@(oldIndex),@"frame":[NSValue valueWithCGRect:videoLayer.frame]},
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return controller;
+    } @catch(NSException *e) {
+        [LCOrbitLog appendEvent:@"pip-hijack"
+            details:@{@"result":@"replacement-failed",@"error":e.description} kind:@"runtime"];
+        return nil;
+    }
+}
+
+static IMP OrbitOriginalImp(id object,NSString *selector) {
+    IMP original=NULL;
+    for(Class cls=object_getClass(object); cls && !original; cls=class_getSuperclass(cls)) {
+        NSString *key=[[NSStringFromClass(cls) stringByAppendingString:@"/"] stringByAppendingString:selector];
+        original=[OrbitPipOriginalImps[key] pointerValue];
+    }
+    return original;
+}
+
+static void OrbitSetOriginalImp(Class cls,NSString *selector,IMP original) {
+    if(!OrbitPipOriginalImps) OrbitPipOriginalImps=[NSMutableDictionary new];
+    NSString *key=[[NSStringFromClass(cls) stringByAppendingString:@"/"] stringByAppendingString:selector];
+    OrbitPipOriginalImps[key]=[NSValue valueWithPointer:original];
+}
+
+// Shared tail for the three init hooks: swap a standard-source controller for a
+// video-call one mirroring the video layer. Any failure returns the original.
+// Video-call sources never reach here: OrbitPipInitWithContentSource passes them
+// through, so LC's own PiPManager controllers are untouched.
+static id OrbitPipInitReplacement(id controller,CALayer *videoLayer) {
+    if(!controller) return controller;
+    if(!BoolPref(@"pipHijackFix",YES) || ![LCOrbitMultitask isEnabled]) return controller;
+    id replacement=OrbitVideoCallReplacement(object_getClass(controller),videoLayer);
+    if(replacement) {
+        [LCOrbitLog appendEvent:@"pip-hijack"
+            details:@{@"result":@"init-redirected",
+                      @"class":NSStringFromClass(object_getClass(controller))} kind:@"runtime"];
+        return replacement;
+    }
+    return controller;
+}
+
+static id OrbitPipInitWithContentSource(id self,SEL _cmd,id source) {
+    IMP original=OrbitOriginalImp(self,@"initWithContentSource:");
+    id controller=original?((id(*)(id,SEL,id))original)(self,_cmd,source):self;
+    if(!controller || !source) return controller;
+    // valueForKey throws on unknown keys, and the layer getters are C functions
+    // on newer iOS builds: probe defensively instead of assuming properties.
+    CALayer *videoLayer=nil;
+    @try {
+        for(NSString *key in @[@"playerLayer",@"sampleBufferDisplayLayer"])
+            videoLayer=videoLayer?:[source valueForKey:key];
+    } @catch(NSException *e) {
+        videoLayer=nil;
+    }
+    SEL viewSel=NSSelectorFromString(@"sourceView");
+    BOOL videoCall=videoLayer==nil &&
+        ([source respondsToSelector:viewSel] &&
+         ((id(*)(id,SEL))objc_msgSend)(source,viewSel)!=nil);
+    if(videoCall || !videoLayer) return controller; // LC's own or already video-call
+    return OrbitPipInitReplacement(controller,videoLayer);
+}
+
+static id OrbitPipInitWithPlayerLayer(id self,SEL _cmd,id layer) {
+    IMP original=OrbitOriginalImp(self,@"initWithPlayerLayer:");
+    id controller=original?((id(*)(id,SEL,id))original)(self,_cmd,layer):self;
+    if(!controller || !layer) return controller;
+    return OrbitPipInitReplacement(controller,layer);
+}
+
+static id OrbitPipInitWithSampleBufferLayer(id self,SEL _cmd,id layer,id delegate) {
+    IMP original=OrbitOriginalImp(self,@"initWithSampleBufferDisplayLayer:playbackDelegate:");
+    id controller=original?((id(*)(id,SEL,id,id))original)(self,_cmd,layer,delegate):self;
+    if(!controller || !layer) return controller;
+    return OrbitPipInitReplacement(controller,layer);
+}
+
+// PiP stop hands the mirror container away, so the video layer must go back to
+// the player page or the in-app picture disappears after closing the window.
+// ---- v1.3.19 fallback: guests that never touch the public PiP API (AVKit's
+// ---- private Swift pipeline) defeat every creation/start hook, yet their
+// ---- system PiP window still appears — a real UIWindow inside this process,
+// ---- just rendering nothing. Mount the guest surface into that window instead:
+// ---- the user gets a live picture and keeps the system PiP chrome (close,
+// ---- expand). The surface returns to the player page when PiP stops.
+static char OrbitPipMirrorKey;
+static UIView *OrbitPipMountedSurface;
+static NSMutableDictionary<NSString *,id> *OrbitPipMirrorState;
+
+static BOOL OrbitWindowIsLC(id window) {
+    if(!window) return YES;
+    if([window isKindOfClass:NSClassFromString(@"LCOrbitOverlayWindow")]) return YES;
+    for(id task in [LCOrbitMultitask windows])
+        if(task==window) return YES;
+    return NO;
+}
+
+// A PiP window is a non-LC window whose class carries a PiP marker. When the
+// marker is missing on an OS build the visitor list in the log names the real
+// class so the matcher can be extended.
+static UIViewController *OrbitPipWindowRoot(void) {
+    UIViewController *best=NULL;
+    NSMutableArray *seen=[NSMutableArray array];
+    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+        if([scene isKindOfClass:UIWindowScene.class])
+            for(UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if(OrbitWindowIsLC(window)) continue;
+                NSString *name=NSStringFromClass(window.class);
+                [seen addObject:name];
+                if([name rangeOfString:@"PIP" options:NSCaseInsensitiveSearch].location!=NSNotFound ||
+                   [name rangeOfString:@"PictureInPicture" options:NSCaseInsensitiveSearch].location!=NSNotFound)
+                    return window.rootViewController;
+                if(window.hidden==NO && !best) best=window.rootViewController;
+            }
+    [LCOrbitLog appendEvent:@"pip-windows" details:@{@"candidates":seen} kind:@"runtime"];
+    return NULL;
+}
+
+static id OrbitPipOwnController(void) {
+    id manager=HostClass(@"PiPManager");
+    id own=manager?((id(*)(id,SEL))objc_msgSend)(manager,NSSelectorFromString(@"shared")):nil;
+    SEL pipSel=NSSelectorFromString(@"pipController");
+    return (own && [own respondsToSelector:pipSel])?((id(*)(id,SEL))objc_msgSend)(own,pipSel):nil;
+}
+
+static void OrbitPipMountSurface(id controller) {
+    if(OrbitPipMountedSurface) return; // already mirroring
+    if(controller && controller==OrbitPipOwnController()) return;
+    if(controller && objc_getAssociatedObject(controller,&OrbitPipRestoreKey)) return; // layer-mirror path owns it
+    UIViewController *pipRoot=OrbitPipWindowRoot();
+    if(!pipRoot.view.window) {
+        [LCOrbitLog appendEvent:@"pip-hijack" details:@{@"result":@"no-pip-window"} kind:@"runtime"];
+        return;
+    }
+    id window=[LCOrbitMultitask activeWindow];
+    UIViewController *scene=window?SceneController(window):nil;
+    SEL contentSel=NSSelectorFromString(@"contentView");
+    UIView *content=(scene && [scene respondsToSelector:contentSel])?((id(*)(id,SEL))objc_msgSend)(scene,contentSel):nil;
+    if(!content || !content.superview) {
+        [LCOrbitLog appendEvent:@"pip-hijack" details:@{@"result":@"no-guest-surface"} kind:@"runtime"];
+        return;
+    }
+    @try {
+        UIView *oldSuper=content.superview;
+        NSUInteger oldIndex=[oldSuper.subviews indexOfObjectIdenticalTo:content];
+        CGRect oldFrame=content.frame;
+        UIView *pipView=pipRoot.view;
+        OrbitPipMountedSurface=content;
+        [content removeFromSuperview];
+        content.frame=pipView.bounds;
+        content.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        [pipView addSubview:content];
+        OrbitPipMirrorState=(@{@"super":oldSuper?:[NSNull null],
+            @"index":@(oldIndex),@"frame":[NSValue valueWithCGRect:oldFrame],
+            @"pip":pipView}).mutableCopy;
+        [LCOrbitLog appendEvent:@"pip-hijack"
+            details:@{@"result":@"surface-mounted",
+                      @"pipWindow":NSStringFromClass(pipRoot.view.window.class)} kind:@"runtime"];
+    } @catch(NSException *e) {
+        OrbitPipMountedSurface=nil;
+        [LCOrbitLog appendEvent:@"pip-hijack"
+            details:@{@"result":@"mount-failed",@"error":e.description} kind:@"runtime"];
+    }
+}
+
+static void OrbitPipUnmountSurface(id controller) {
+    if(controller && controller==OrbitPipOwnController()) return;
+    UIView *content=OrbitPipMountedSurface;
+    if(!content) return;
+    OrbitPipMountedSurface=nil;
+    NSDictionary *info=OrbitPipMirrorState;
+    OrbitPipMirrorState=nil;
+    @try {
+        UIView *oldSuper=info[@"super"];
+        if([oldSuper isKindOfClass:NSNull.class]) oldSuper=nil;
+        [content removeFromSuperview];
+        if(oldSuper) {
+            NSUInteger index=[(NSNumber *)info[@"index"] unsignedIntegerValue];
+            if(index>((NSArray *)oldSuper.subviews).count) index=((NSArray *)oldSuper.subviews).count;
+            content.frame=[(NSValue *)info[@"frame"] CGRectValue];
+            [oldSuper insertSubview:content atIndex:index];
+        }
+        [LCOrbitLog appendEvent:@"pip-hijack" details:@{@"result":@"surface-restored"} kind:@"runtime"];
+    } @catch(NSException *e) {
+        [LCOrbitLog appendEvent:@"pip-hijack"
+            details:@{@"result":@"restore-failed",@"error":e.description} kind:@"runtime"];
+    }
+}
+
+static void OrbitPipRegisterStopObserver(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+        // Layer-mirror path (guests that use the public init): put the video
+        // layer back into the player page once PiP stops.
+        [center addObserverForName:@"AVPictureInPictureControllerDidStopPictureInPictureNotification"
+            object:nil queue:nil usingBlock:^(NSNotification *note) {
+                NSDictionary *info=objc_getAssociatedObject(note.object,&OrbitPipRestoreKey);
+                if(!info) return;
+                CALayer *layer=info[@"layer"];
+                CALayer *superlayer=info[@"superlayer"];
+                if([superlayer isKindOfClass:NSNull.class]) superlayer=nil;
+                if(layer && superlayer) {
+                    NSUInteger index=[(NSNumber *)info[@"index"] unsignedIntegerValue];
+                    if(index==NSNotFound || index>((NSArray *)superlayer.sublayers).count) index=((NSArray *)superlayer.sublayers).count;
+                    [layer removeFromSuperlayer];
+                    layer.frame=[(NSValue *)info[@"frame"] CGRectValue];
+                    [superlayer insertSublayer:layer atIndex:index];
+                }
+                [LCOrbitLog appendEvent:@"pip-hijack"
+                    details:@{@"result":@"layer-restored"} kind:@"runtime"];
+            }];
+        // Window-mount path (private-pipeline guests): live guest surface inside
+        // the system PiP window while it is up, back to the player page on stop.
+        [center addObserverForName:@"AVPictureInPictureControllerDidStartPictureInPictureNotification"
+            object:nil queue:nil usingBlock:^(NSNotification *note) {
+                if(BoolPref(@"pipHijackFix",YES)) OrbitPipMountSurface(note.object);
+            }];
+        [center addObserverForName:@"AVPictureInPictureControllerWillStopPictureInPictureNotification"
+            object:nil queue:nil usingBlock:^(NSNotification *note) {
+                OrbitPipUnmountSurface(note.object);
+            }];
+        // Window-visibility fallback: if this build publishes no AVKit
+        // notification on the private pipeline, a PiP-marked window becoming
+        // visible is still enough to mount the surface. Every new non-LC window
+        // class is logged once, so the log names the real PiP window class even
+        // when the marker does not match.
+        static NSMutableSet *seenWindowClasses;
+        if(!seenWindowClasses) seenWindowClasses=[NSMutableSet new];
+        [center addObserverForName:UIWindowDidBecomeVisibleNotification
+            object:nil queue:nil usingBlock:^(NSNotification *note) {
+                UIWindow *window=note.object;
+                if(!window) return;
+                NSString *name=NSStringFromClass(window.class);
+                if(!OrbitWindowIsLC(window) && ![seenWindowClasses containsObject:name]) {
+                    [seenWindowClasses addObject:name];
+                    [LCOrbitLog appendEvent:@"pip-windows"
+                        details:@{@"window":name,
+                                  @"hidden":@(window.hidden)} kind:@"runtime"];
+                }
+                if(!BoolPref(@"pipHijackFix",YES)) return;
+                if(OrbitWindowIsLC(window) ||
+                   ([name rangeOfString:@"PIP" options:NSCaseInsensitiveSearch].location==NSNotFound &&
+                    [name rangeOfString:@"PictureInPicture" options:NSCaseInsensitiveSearch].location==NSNotFound)) return;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+                    OrbitPipMountSurface(nil);
+                });
+            }];
+    });
+}
+
+static void OrbitHijackedStartPictureInPicture(id controller,SEL selector) {
+    // Kept as a safety net for apps that do start through the public method:
+    // the init hooks above already redirect standard sources at creation time,
+    // so video-call controllers reaching here pass through untouched.
+    IMP original=OrbitOriginalImp(controller,@"startPictureInPicture");
+    if(BoolPref(@"pipHijackFix",YES) && [LCOrbitMultitask isEnabled] &&
+       OrbitStandardPiPSource(controller)) {
+        id window=[LCOrbitMultitask activeWindow];
+        UIViewController *scene=window?SceneController(window):nil;
+        if(scene && [scene isAppRunning]) {
+            id manager=HostClass(@"PiPManager");
+            id pip=manager?((id(*)(id,SEL))objc_msgSend)(manager,NSSelectorFromString(@"shared")):nil;
+            SEL begin=NSSelectorFromString(@"startPiPWithVC:");
+            if(pip && [pip respondsToSelector:begin]) {
+                [LCOrbitLog appendEvent:@"pip-hijack"
+                    details:@{@"result":@"start-redirected",
+                              @"class":NSStringFromClass(object_getClass(controller))} kind:@"runtime"];
+                ((void(*)(id,SEL,id))objc_msgSend)(pip,begin,scene);
+                return;
+            }
+        }
+    }
+    if(original) ((void(*)(id,SEL))original)(controller,selector);
+}
 static IMP OriginalWindowDidAddSubview;
 static IMP OriginalCapAlertPresent;
 static __weak UIView *NativeDockSurface;
@@ -1065,6 +1442,55 @@ static void PiPStarting(id manager,SEL selector,id controller) {
         Replace(pipClass,@"pictureInPictureControllerWillStartPictureInPicture:",(IMP)PiPStarting,&OriginalPiPStarting);
     if(OrbitMethodMatches(pipClass,@"pictureInPictureControllerDidStopPictureInPicture:",@encode(void),@[@"@"]))
         Replace(pipClass,@"pictureInPictureControllerDidStopPictureInPicture:",(IMP)PiPStopped,&OriginalPiPStopped);
+    // Black-picture fix: guest-initiated standard PiP renders black because the
+    // system cannot move a player layer out of LC's custom window hierarchy. The
+    // three AVPictureInPictureController inits are hooked (public class plus every
+    // registered subclass) so a standard-source controller is swapped at creation
+    // time for a video-call controller mirroring the video layer itself; the
+    // layer goes back to the player page when PiP stops. startPictureInPicture is
+    // still replaced as a safety net for apps that start through the public path.
+    Class avPipClass=NSClassFromString(@"AVPictureInPictureController");
+    if(avPipClass && OrbitMethodMatches(avPipClass,@"startPictureInPicture",@encode(void),@[])) {
+        unsigned int classCount=0;
+        Class *allClasses=objc_copyClassList(&classCount);
+        NSUInteger hooked=0;
+        for(unsigned int index=0; allClasses && index<classCount; index++) {
+            Class cls=allClasses[index];
+            BOOL related=NO;
+            for(Class sup=cls; sup && !related; sup=class_getSuperclass(sup))
+                if(sup==avPipClass) related=YES;
+            if(!related) continue;
+            NSString *className=NSStringFromClass(cls);
+            if(OrbitMethodMatches(cls,@"startPictureInPicture",@encode(void),@[]) &&
+               !OrbitPipOriginalImps[[className stringByAppendingString:@"/startPictureInPicture"]]) {
+                IMP original=NULL;
+                Replace(cls,@"startPictureInPicture",(IMP)OrbitHijackedStartPictureInPicture,&original);
+                OrbitSetOriginalImp(cls,@"startPictureInPicture",original);
+                hooked++;
+            }
+            struct { NSString *name; const char *type; NSArray<NSString *> *arguments; IMP hook; } inits[]={
+                {@"initWithContentSource:",@encode(id),@[@"@"],(IMP)OrbitPipInitWithContentSource},
+                {@"initWithPlayerLayer:",@encode(id),@[@"@"],(IMP)OrbitPipInitWithPlayerLayer},
+                {@"initWithSampleBufferDisplayLayer:playbackDelegate:",@encode(id),@[@"@",@"@"],(IMP)OrbitPipInitWithSampleBufferLayer}
+            };
+            for(unsigned int init=0; init<3; init++) {
+                NSString *key=[[className stringByAppendingString:@"/"] stringByAppendingString:inits[init].name];
+                if(OrbitPipOriginalImps[key] ||
+                   !OrbitMethodMatches(cls,inits[init].name,inits[init].type,inits[init].arguments)) continue;
+                IMP original=NULL;
+                Replace(cls,inits[init].name,inits[init].hook,&original);
+                OrbitSetOriginalImp(cls,inits[init].name,original);
+                hooked++;
+            }
+        }
+        free(allClasses);
+        OrbitPipRegisterStopObserver();
+        [LCOrbitLog appendEvent:@"pip-hijack-install"
+            details:@{@"hooked":@(hooked)} kind:@"runtime"];
+    } else {
+        [LCOrbitLog appendEvent:@"pip-hijack-install"
+            details:@{@"result":@"unavailable"} kind:@"runtime"];
+    }
     Replace(UIViewController.class,@"presentViewController:animated:completion:",(IMP)CapAlertPresent,&OriginalCapAlertPresent);
     installed=YES;
     return YES;

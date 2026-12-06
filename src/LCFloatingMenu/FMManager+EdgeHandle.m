@@ -8,6 +8,7 @@
 // v1.3.1: 1.2.x 的小弧太小不好抓——把手加到 26×76 的胶囊，热区 60×120（贴边向内
 // 60 点、沿边 120 点都算按到），面积约为小弧的 2.3 倍；按下轻放大给反馈。
 #import "FMInternal.h"
+#import "FMFloatingPiP.h"
 
 // 热区（含透明抓取边距），点。可视部分就是微珠本珠——同一套画法、同一个
 // 尺寸（直接读微珠的样式设置，侧边栏里调成什么样把手就是什么样）。
@@ -271,6 +272,13 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
     // 多任务开着时 toggleMenu 走自适应切换器（任务卡片/网格，iPhone/iPad
     // 显示形式管它）；关着时打开应用抽屉。
     UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(edgeHandleTapped:)];
+    // v1.3.19: double tap toggles the floating picture-in-picture. The single
+    // tap waits for the double to fail, so the second tap never opens the menu.
+    UITapGestureRecognizer *doubleTap=[[UITapGestureRecognizer alloc] initWithTarget:self
+            action:@selector(edgeHandleDoubleTapped:)];
+    doubleTap.numberOfTapsRequired=2;
+    [hit addGestureRecognizer:doubleTap];
+    [tap requireGestureRecognizerToFail:doubleTap];
     [hit addGestureRecognizer:tap];
     UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                     action:@selector(edgeHandleHold:)];
@@ -401,6 +409,28 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
     [self edgeHandleWake];
     FMLog(@"edge-wheel",@"tap-menu");
     [self toggleMenu:NO];
+    [self edgeHandleScheduleFade];
+}
+
+// v1.3.19: 双击把手 = 浮窗画中画开关。标准画中画在多任务窗口里黑屏且不可
+// 交互，FMFloatingPiP 是可交互的进程内浮窗；轮盘模式微珠退场时这里就是
+// 唯一的画中画入口。
+- (void)edgeHandleDoubleTapped:(UITapGestureRecognizer *)g {
+    if(_edgeHandleIntent!=0 || _wheelActive) return;
+    [self edgeHandleCancelFade];
+    [self edgeHandleWake];
+    FMHaptic(UIImpactFeedbackStyleRigid,.5);
+    NSError *error=nil;
+    if(FMFloatingPiPIsActive()) {
+        if(!FMFloatingPiPUnmount(&error))
+            [self showMessage:@"关闭画中画失败" details:error.localizedDescription];
+        else FMLog(@"floating-pip",@"double-tap-off");
+    } else {
+        if(!FMFloatingPiPMount(&error)) {
+            FMLog(@"pip-start-rejected",error.localizedDescription?:@"unavailable");
+            [self showMessage:@"开启画中画失败" details:error.localizedDescription?:@"需要多任务窗口在运行中。"];
+        } else FMLog(@"floating-pip",@"double-tap-on");
+    }
     [self edgeHandleScheduleFade];
 }
 

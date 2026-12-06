@@ -467,6 +467,7 @@
 - (void)closeApp:(NSDictionary *)app sender:(UIControl *)sender collapse:(BOOL)collapse;
 - (void)closeTaskFromButton:(UIControl *)sender;
 - (void)closePictureInPicture;
+- (void)openPictureInPicture;
 - (void)closeMultitaskGuest;
 - (void)restart;
 - (void)switchFromRow:(UIControl *)sender;

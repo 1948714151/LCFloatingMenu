@@ -1,6 +1,7 @@
 // FMManager+Apps.m — 应用：可见列表、排序/收藏/隐藏、应用页构建、启动与切换任务、关闭任务、回桌面。
 // 纯搬家文件：方法体与 1.0.94 完全一致，实例变量和方法声明见 FMInternal.h。
 #import "FMInternal.h"
+#import "FMFloatingPiP.h"
 
 @implementation FMManager (Apps)
 
@@ -532,16 +533,26 @@
     NSMutableArray<NSArray*> *items=[NSMutableArray array];
     if(compact) {
         [items addObject:@[@"house.fill",NSStringFromSelector(@selector(compactReturnHome)),@"返回首页"]];
-        // AVKit's PiP close affordance varies across iOS versions. Give the
-        // compact drawer an explicit stop control only while PiP is active.
+        // In-process floating mirror (FMFloatingPiP) is the reliable path: the
+        // guest-initiated system PiP renders black inside multitask windows and
+        // its window never forwards touches. The button toggles mirror state,
+        // falling back to LC's own PiP close while a system PiP is active.
         if([LCOrbitMultitask isPiPActive])
             [items addObject:@[@"pip.exit",NSStringFromSelector(@selector(closePictureInPicture)),@"关闭画中画"]];
+        else if([LCOrbitMultitask isEnabled])
+            [items addObject:FMFloatingPiPIsActive()
+                ?@[@"pip.exit",NSStringFromSelector(@selector(closePictureInPicture)),@"关闭画中画"]
+                :@[@"pip.enter",NSStringFromSelector(@selector(openPictureInPicture)),@"开启画中画"]];
     } else {
         if([LCOrbitMultitask isEnabled]) {
             [items addObject:@[@"house.fill",NSStringFromSelector(@selector(goHome)),@"返回 LC，保留运行任务"]];
             [items addObject:@[@"xmark.circle",NSStringFromSelector(@selector(closeMultitaskGuest)),@"关闭当前任务"]];
             if([LCOrbitMultitask isPiPActive])
                 [items addObject:@[@"pip.exit",NSStringFromSelector(@selector(closePictureInPicture)),@"关闭画中画"]];
+            else
+                [items addObject:FMFloatingPiPIsActive()
+                    ?@[@"pip.exit",NSStringFromSelector(@selector(closePictureInPicture)),@"关闭画中画"]
+                    :@[@"pip.enter",NSStringFromSelector(@selector(openPictureInPicture)),@"开启画中画"]];
         }
         if(!FMHostUI()) {
             if(BoolPref(@"showRestart",YES))
@@ -878,6 +889,17 @@
     [self closeApp:app sender:sender collapse:NO];
 }
 - (void)closePictureInPicture {
+    if(FMFloatingPiPIsActive()) {
+        NSError *error=nil;
+        if(!FMFloatingPiPUnmount(&error)) {
+            [self showMessage:@"关闭画中画失败" details:error.localizedDescription];
+            return;
+        }
+        FMLog(@"pip-close-requested",nil);
+        self.isOpen=NO;
+        [self draw];
+        return;
+    }
     NSError *error=nil;
     if(![LCOrbitMultitask stopPiPIfActive:&error]) {
         FMLog(@"pip-close-rejected",error.localizedDescription?:@"not-active");
@@ -885,6 +907,19 @@
         return;
     }
     FMLog(@"pip-close-requested",nil);
+    self.isOpen=NO;
+    [self draw];
+}
+- (void)openPictureInPicture {
+    NSError *error=nil;
+    // In-process floating mirror: fully interactive (the system PiP window is
+    // rendered outside this process and never forwards touches).
+    if(!FMFloatingPiPMount(&error)) {
+        FMLog(@"pip-start-rejected",error.localizedDescription?:@"unavailable");
+        [self showMessage:@"开启画中画失败" details:error.localizedDescription?:@"需要多任务窗口在运行中。"];
+        return;
+    }
+    FMLog(@"pip-start-requested",nil);
     self.isOpen=NO;
     [self draw];
 }

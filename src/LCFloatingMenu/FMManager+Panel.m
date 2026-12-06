@@ -512,8 +512,11 @@
     NSUInteger appCount=[self visibleApps].count;
     // Nothing pinned (or everything pinned): no strip, and no band reserved for one.
     BOOL showsFavorites=small && !compact && [self pinnedApps].count>0;
-    // Compact drawer has exactly one footer control: LC home.
-    NSUInteger compactActions=1+([LCOrbitMultitask isPiPActive]?1:0);
+    // Compact drawer footer: LC home plus one picture-in-picture control — the
+    // button shows 关闭 while any PiP is up (system or floating mirror), 开启
+    // otherwise, but only when multitasking is enabled. Keeping this count in
+    // sync with buildAppFooter is what sizes the footer band correctly.
+    NSUInteger compactActions=1+([LCOrbitMultitask isEnabled]?1:0);
     CGFloat actualScale=small?MIN(Clamp(FloatPref(@"panelScale",1.0),.50,1.20),
                                    (usableWidth-20)/pw):1;
     if(!isfinite(actualScale) || actualScale<.50) return;
