@@ -178,6 +178,10 @@
         [self removePanel];
         [self.orb removeFromSuperview];self.orb=nil;
         [self teardownEdgeHandle];
+        // 1.3.18.1: rebuild the hotspot on every draw — the old one-shot install
+        // kept the pre-rotation frame, so after rotating to landscape the strip
+        // drifted off the edge and taps/swipes never landed on it.
+        [self removeEdgeHotspot];
         [self installEdgeHotspot];
         return;
     }

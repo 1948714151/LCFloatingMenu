@@ -362,32 +362,52 @@
     self.orb=button;
     [self applyOrbUpdateIndicator];
 }
-// A parked bead leaves a 12-point strip on the right edge. It is transparent
-// (alpha well under the touch floor is avoided, so it still responds) and only
-// exists while the bead is hidden.
+// A parked bead leaves a 36-point transparent strip on the edge it was docked
+// to. 1.3.18.1: draw() rebuilds the strip every pass, so after a rotation it
+// always sits on the current-orientation edge (the old one-shot install kept
+// the portrait frame in landscape — the invisible strip drifted into mid-screen
+// and neither taps nor swipes could reach it). It is centered on the bead's own
+// last parked position (orbY/onLeft, same clamps as orbFrame), and an inward
+// swipe reveals just like a tap. The 点边缘或侧拉呼出 switch removes it entirely.
 - (void)installEdgeHotspot {
-    if(_edgeHotspot || !self.window) return;
+    if(!self.window || !BoolPref(@"edgeRevealOnHide",YES)) return;
     CGRect bounds=self.window.bounds;
     // The sliver sits on whichever edge the bead was docked to, so it is found
     // where the hand already expects the bead to be.
     BOOL left=BoolPref(@"onLeft",NO);
-    CGFloat height=MIN(360,MAX(240,CGRectGetHeight(bounds)*.5));
     // Invisible, so the target has to be generous: a thumb sliding along that edge
     // must be able to find it without seeing anything.
     CGFloat width=36;
+    CGFloat height=MIN(360,MAX(240,CGRectGetHeight(bounds)*.5));
     CGFloat x=left ? 0 : CGRectGetWidth(bounds)-width;
-    UIView *hot=[[UIView alloc] initWithFrame:CGRectMake(x,(CGRectGetHeight(bounds)-height)*.5,width,height)];
-    // Completely invisible: a parked bead leaves nothing on screen. The strip is
-    // still there to be tapped, so one touch on that edge brings the bead back.
-    hot.backgroundColor=UIColor.clearColor;
-    hot.alpha=1;
-    hot.accessibilityLabel=@"呼出微珠";
-    UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
-        action:@selector(revealOrbFromHotspot)];
-    tap.numberOfTapsRequired=1;
-    [hot addGestureRecognizer:tap];
-    [self.overlayView addSubview:hot];
-    _edgeHotspot=hot;
+    CGFloat top=MAX(25,self.window.safeAreaInsets.top+6);
+    CGFloat bottom=MAX(24,self.window.safeAreaInsets.bottom+8);
+    CGFloat latest=CGRectGetHeight(bounds)-height-bottom;
+    CGFloat mid=latest<top?(CGRectGetHeight(bounds)-height)*.5
+        :Clamp(CGRectGetHeight(bounds)*Clamp(FloatPref(@"orbY",.5),.1,.9)-height*.5,top,latest);
+    CGRect frame=CGRectMake(x,mid,width,height);
+    if(!_edgeHotspot) {
+        UIView *hot=[[UIView alloc] initWithFrame:frame];
+        // Completely invisible: a parked bead leaves nothing on screen. The strip
+        // is still there to be tapped, so one touch on that edge brings the bead back.
+        hot.backgroundColor=UIColor.clearColor;
+        hot.alpha=1;
+        hot.accessibilityLabel=@"呼出微珠";
+        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
+            action:@selector(revealOrbFromHotspot)];
+        tap.numberOfTapsRequired=1;
+        [hot addGestureRecognizer:tap];
+        // 1.3.18.1: 朝屏幕内侧拉也能呼出（微珠停靠右边→往左滑，停靠左边→往右滑）。
+        UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self
+            action:@selector(revealOrbFromHotspot)];
+        swipe.direction=left?UISwipeGestureRecognizerDirectionRight
+                            :UISwipeGestureRecognizerDirectionLeft;
+        [hot addGestureRecognizer:swipe];
+        [self.overlayView addSubview:hot];
+        _edgeHotspot=hot;
+    } else {
+        _edgeHotspot.frame=frame;
+    }
 }
 - (void)removeEdgeHotspot {
     [_edgeHotspot removeFromSuperview];
