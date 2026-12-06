@@ -270,14 +270,33 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            if #available(iOS 15.0, *) {
+                if let key = scene.keyWindow { return key }
+            }
+            return scene.windows.first { !$0.isHidden } ?? scene.windows.first
+        }
+        return nil
     }
 
+    // 1.3.18.5: LC 的强制横屏是「假旋转」——窗口 frame 已被改成横屏尺寸，但
+    // interfaceOrientation 仍是竖屏，safeAreaInsets 报的也还是竖屏的值
+    // （上=灵动岛、下=Home 条、左右≈0）。竖向 Dock 拿这套值排版，就是截图里
+    // 的三处错位：上边距按竖屏上 insets 算、下边距按竖屏下 insets 算 → 上下
+    // 不对称；右侧按 0 算 → 贴死屏幕右缘、被灵动岛/圆角裁掉；可用高度按竖屏
+    // insets 扣 → Dock 内容挤不下，底部按钮悬到玻璃卡外。
+    // 修法：按几何判断横屏（窗口宽>高）；横屏但报的是竖屏形状的 insets
+    // （上下大、左右小）时，换算成横屏近似值：左右 = 报告值中的最大者
+    // （同时覆盖灵动岛和 Home 条所在的那一侧），上下 = 0。真旋转
+    // （报告值本来就是横屏形状）原样使用，竖屏行为完全不变。
     public var safeAreaInsets: UIEdgeInsets {
-        if #available(iOS 11.0, *) {
-            return keyWindow?.safeAreaInsets ?? .zero
-        }
-        return .zero
+        guard let window = keyWindow else { return .zero }
+        let reported = window.safeAreaInsets
+        let bounds = window.bounds
+        guard bounds.width > bounds.height else { return reported }
+        guard reported.top + reported.bottom > reported.left + reported.right else { return reported }
+        let side = max(max(reported.top, reported.bottom), max(reported.left, reported.right))
+        return UIEdgeInsets(top: 0, left: side, right: side, bottom: 0)
     }
 
     private var safeAreaHeight: CGFloat {
@@ -374,26 +393,31 @@ class AppInfoProvider {
     func calculateTargetX(isDockHidden: Bool, isOnRightSide: Bool, dockWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
 
         let safeInsets = self.safeAreaInsets
+        // 1.3.18.5: 不再依赖 interfaceOrientation——假旋转下它一直是竖屏，
+        // landscapeLeft/landscapeRight 分支永远不成立，横屏从不扣安全区，
+        // Dock 因此贴死屏幕右缘。改看几何：宽>高即横屏；右侧停靠扣右边距、
+        // 左侧停靠加左边距。
+        let landscape = keyWindow.map { $0.bounds.width > $0.bounds.height } ?? false
         var ans : CGFloat
         if isOnRightSide {
             ans = screenWidth - dockWidth
-            if self.hostingController?.view.window?.windowScene?.interfaceOrientation == UIInterfaceOrientation.landscapeLeft {
+            if landscape {
                 ans -= safeInsets.right
             }
-            
+
             if isDockHidden {
                 ans += Constants.dockHiddenOffset
             }
         } else {
             ans = 0
-            if self.hostingController?.view.window?.windowScene?.interfaceOrientation == UIInterfaceOrientation.landscapeRight {
+            if landscape {
                 ans += safeInsets.left
             }
             if isDockHidden {
                 ans -= Constants.dockHiddenOffset
             }
         }
-        
+
         return ans;
 
     }
