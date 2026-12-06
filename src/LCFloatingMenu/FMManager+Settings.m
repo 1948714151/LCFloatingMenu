@@ -214,11 +214,16 @@
         [self spacer:s size:14];
         [self section:@"悬浮控件" sub:nil in:s];
         UIView *hideLand=[self switchRowWithTitle:@"横屏时自动隐藏" key:@"hideOrbLandscape" defaultValue:YES tag:36];
-        // 1.3.18.4: 呼出热区并入「横屏时自动隐藏」本身，不再是独立开关——
-        // 隐藏时整条停靠边都是呼出区（点一下或朝屏幕内侧拉）。
-        UIView *hideCard=FMCreateGroupedCard(@[hideLand],16);
+        // 1.3.18.6: 「点边缘或侧拉呼出」是「横屏时自动隐藏」的子开关——只在
+        // 横屏自动隐藏开着时显示（tag 36 切换时原地重建本页）。子开关开：
+        // 隐藏后停靠边是呼出区（点一下/朝内拉）；子开关关：横屏彻底隐藏，
+        // 只能转回竖屏恢复。
+        NSMutableArray *hideRows=[NSMutableArray arrayWithObject:hideLand];
+        if(BoolPref(@"hideOrbLandscape",YES))
+            [hideRows addObject:[self switchRowWithTitle:@"点边缘或侧拉呼出" key:@"edgeRevealOnHide" defaultValue:YES tag:37]];
+        UIView *hideCard=FMCreateGroupedCard(hideRows,16);
         if(hideCard) [s addArrangedSubview:hideCard];
-        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。隐藏后它停靠的那条边整条都是呼出区：点一下或朝屏幕内侧拉即呼出，转回竖屏也自动恢复。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
+        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。「点边缘或侧拉呼出」开着：隐藏后它停靠的那条边整条都是呼出区，点一下或朝屏幕内侧拉即呼出；关掉：横屏彻底隐藏，只能转回竖屏恢复。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
         [self spacer:s size:10];
         [self settingHapticSlider:s];
         [self spacer:s size:14];
@@ -1049,6 +1054,8 @@
         case 41:key=@"audioGuardEnabled";break;
         case 42:key=@"audioSceneGuardEnabled";break;
         case 36:key=@"hideOrbLandscape";break;
+        // 1.3.18.6: 隐藏后点边缘/侧拉呼出的子开关（挂在横屏自动隐藏下）。
+        case 37:key=@"edgeRevealOnHide";break;
         case 45:key=@"wheelDirectHome";break;
         case 58:key=@"edgeHandleAutoFade";break;
         // v1.3.4: 第二圈（轮盘行为分组，见 FMWheelSettingsController）。
@@ -1072,7 +1079,14 @@
         // in place (scroll position is kept) so the row appears or leaves now.
         [self updateSettingsContent];
     }
-    if(sw.tag==36) [self draw];
+    if(sw.tag==36) {
+        [self draw];
+        // 子开关行跟着出现/消失：原地重建本页（同保活 tag 28 的链路，
+        // 保留滚动位置）。
+        [self updateSettingsContent];
+    }
+    // 子开关切换：开→立刻装回热区，关→立刻拆掉，不用等转屏/重画。
+    if(sw.tag==37) [self draw];
     if(sw.tag==58) {
         FMLog(@"edge-wheel",sw.isOn?@"auto-fade on":@"auto-fade off");
         // v1.3.12: 停手多久/淡化透明度两行只在开关开着时存在——轮盘设置

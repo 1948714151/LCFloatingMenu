@@ -373,9 +373,12 @@
 //    parked, any tap or pull on that edge hits it.
 // ③ The inward reveal uses a pan recognizer (horizontal-dominant, >=14pt
 //    inward) instead of a swipe — diagonal pulls count too.
-// The reveal is part of 横屏时自动隐藏 itself since 1.3.18.4 (no separate toggle).
+// ④ Gated by BOTH toggles since 1.3.18.6: hideOrbLandscape (landscape hiding
+//    itself) AND its sub-toggle edgeRevealOnHide (reveal strip). Sub-toggle off
+//    = fully hidden in landscape, only rotating back to portrait restores.
 - (void)installEdgeHotspot {
     if(!self.window || !self.overlayView) return;
+    if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
     [self syncOverlayLayerToWindow];
     CGRect windowBounds=self.window.bounds;
     BOOL handleMode=[self switchGestureIndex]==2;
