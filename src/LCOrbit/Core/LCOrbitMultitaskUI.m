@@ -4,6 +4,7 @@
 #import "LCOrbitStorage.h"
 #import "LCOrbitTaskSwitcher.h"
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <string.h>
@@ -272,6 +273,9 @@ static id OrbitPipInitWithSampleBufferLayer(id self,SEL _cmd,id layer,id delegat
 static char OrbitPipMirrorKey;
 static UIView *OrbitPipMountedSurface;
 static NSMutableDictionary<NSString *,id> *OrbitPipMirrorState;
+// Set while the background-auto PiP request is in flight so the hooked
+// startPictureInPicture can still cancel it if the user re-enters LC first.
+static BOOL OrbitAutoPipInFlight;
 
 static BOOL OrbitWindowIsLC(id window) {
     if(!window) return YES;
@@ -435,10 +439,95 @@ static void OrbitPipRegisterStopObserver(void) {
     });
 }
 
+// ---- Auto PiP on leaving the foreground (YouTube-style) ----
+// When LC itself leaves the active state while the multitask guest is audible,
+// the active window is handed to PiPManager's video-call mirror so the small
+// window survives above the home screen; coming back to LC stops it and the
+// window is restored. The mixable-host-session guard in LCOrbitAudioGuard is
+// what keeps the mirror from pausing at start; without it the guest gets an
+// audio interruption the moment PiPManager configures its session.
+static BOOL OrbitPipOwnActive(void) {
+    id own=OrbitPipOwnController();
+    SEL active=NSSelectorFromString(@"isPiP");
+    return own && [own respondsToSelector:active] &&
+        ((BOOL(*)(id,SEL))objc_msgSend)(own,active);
+}
+
+static void OrbitPipAutoStop(void) {
+    if(!OrbitPipOwnActive()) return;
+    id manager=HostClass(@"PiPManager");
+    id pip=manager?((id(*)(id,SEL))objc_msgSend)(manager,NSSelectorFromString(@"shared")):nil;
+    SEL stop=NSSelectorFromString(@"stopPiP");
+    if(pip && [pip respondsToSelector:stop]) {
+        [LCOrbitLog appendEvent:@"pip-auto" details:@{@"result":@"stop-on-foreground"} kind:@"runtime"];
+        ((void(*)(id,SEL))objc_msgSend)(pip,stop);
+    }
+}
+
+static void OrbitPipAutoStart(void) {
+    if(OrbitPipOwnActive() || OrbitPipMountedSurface) return;
+    // Only when the guest is audible: isOtherAudioPlaying sees the LiveProcess
+    // session from the host, so a silent window never shrinks into a PiP overlay.
+    if(!AVAudioSession.sharedInstance.isOtherAudioPlaying) {
+        [LCOrbitLog appendEvent:@"pip-auto" details:@{@"result":@"skip-silent-guest"} kind:@"runtime"];
+        return;
+    }
+    id window=[LCOrbitMultitask activeWindow];
+    UIViewController *scene=window?SceneController(window):nil;
+    SEL running=NSSelectorFromString(@"isAppRunning");
+    if(!scene || ![scene respondsToSelector:running] ||
+       !((BOOL(*)(id,SEL))objc_msgSend)(scene,running)) {
+        [LCOrbitLog appendEvent:@"pip-auto" details:@{@"result":@"no-active-window"} kind:@"runtime"];
+        return;
+    }
+    id manager=HostClass(@"PiPManager");
+    id pip=manager?((id(*)(id,SEL))objc_msgSend)(manager,NSSelectorFromString(@"shared")):nil;
+    SEL begin=NSSelectorFromString(@"startPiPWithVC:");
+    if(pip && [pip respondsToSelector:begin]) {
+        OrbitAutoPipInFlight=YES;
+        [LCOrbitLog appendEvent:@"pip-auto" details:@{@"result":@"start-on-background"} kind:@"runtime"];
+        ((void(*)(id,SEL,id))objc_msgSend)(pip,begin,scene);
+    }
+}
+
+static void OrbitPipAutoRegisterObservers(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+        [center addObserverForName:UIApplicationWillResignActiveNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            // A short delay lets a pulled-down control center that is dismissed
+            // quickly fall back to Active, while a real exit stays inactive for
+            // the whole window; the state is re-checked when the block fires.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+                if(!BoolPref(@"pipAutoBackground",YES)) return;
+                if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive) return;
+                OrbitPipAutoStart();
+            });
+        }];
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if(!BoolPref(@"pipAutoBackground",YES)) return;
+            OrbitAutoPipInFlight=NO;
+            OrbitPipAutoStop();
+        }];
+    });
+}
+
 static void OrbitHijackedStartPictureInPicture(id controller,SEL selector) {
     // Kept as a safety net for apps that do start through the public method:
     // the init hooks above already redirect standard sources at creation time,
     // so video-call controllers reaching here pass through untouched.
+    if(OrbitAutoPipInFlight) {
+        OrbitAutoPipInFlight=NO;
+        // The auto request was armed while LC was leaving; if the user already
+        // came back before the start actually landed, cancel instead of
+        // popping a PiP window on top of a foreground app.
+        if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive) {
+            [LCOrbitLog appendEvent:@"pip-auto" details:@{@"result":@"cancelled-user-returned"} kind:@"runtime"];
+            return;
+        }
+    }
     IMP original=OrbitOriginalImp(controller,@"startPictureInPicture");
     if(BoolPref(@"pipHijackFix",YES) && [LCOrbitMultitask isEnabled] &&
        OrbitStandardPiPSource(controller)) {
@@ -1491,6 +1580,9 @@ static void PiPStarting(id manager,SEL selector,id controller) {
         [LCOrbitLog appendEvent:@"pip-hijack-install"
             details:@{@"result":@"unavailable"} kind:@"runtime"];
     }
+    // YouTube-style background PiP: registered after the window/PiP hooks are
+    // confirmed so the mirror path it drives is actually available.
+    OrbitPipAutoRegisterObservers();
     Replace(UIViewController.class,@"presentViewController:animated:completion:",(IMP)CapAlertPresent,&OriginalCapAlertPresent);
     installed=YES;
     return YES;

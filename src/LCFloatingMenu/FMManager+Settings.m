@@ -209,9 +209,10 @@
         UIView *sw2=[self switchRowWithTitle:@"锁定禁右横屏" key:@"lockBanRightLandscape" defaultValue:YES tag:24];
         UIView *sw3=[self switchRowWithTitle:@"保持屏幕常亮" key:@"keepScreenAwake" defaultValue:NO tag:23];
         UIView *swPip=[self switchRowWithTitle:@"画中画黑屏修复" key:@"pipHijackFix" defaultValue:YES tag:43];
-        UIView *rotCard=FMCreateGroupedCard(@[sw1,sw2,sw3,swPip],16);
+        UIView *swAuto=[self switchRowWithTitle:@"回主屏幕自动小窗" key:@"pipAutoBackground" defaultValue:YES tag:44];
+        UIView *rotCard=FMCreateGroupedCard(@[sw1,sw2,sw3,swPip,swAuto],16);
         if(rotCard) [s addArrangedSubview:rotCard];
-        [self note:@"「横屏自适应」是总开关：关掉就锁死竖屏。「锁定禁右横屏」禁的是灵动岛朝右的那个横屏（充电口在左、灵动岛在屏幕右侧），LiveContainer 这个方向有 BUG，默认锁定后仅保留竖屏与灵动岛朝左的横屏，按需启用。「画中画黑屏修复」：多任务窗口里点 App 内画中画会黑屏（有声音没画面），开启后改用多任务镜像小窗显示实时画面；以单任务启动的 App 不受影响。" in:s];
+        [self note:@"「横屏自适应」是总开关：关掉就锁死竖屏。「锁定禁右横屏」禁的是灵动岛朝右的那个横屏（充电口在左、灵动岛在屏幕右侧），LiveContainer 这个方向有 BUG，默认锁定后仅保留竖屏与灵动岛朝左的横屏，按需启用。「画中画黑屏修复」：多任务窗口里点 App 内画中画会黑屏（有声音没画面），开启后改用多任务镜像小窗显示实时画面；以单任务启动的 App 不受影响。「回主屏幕自动小窗」：LC 退到后台且多任务窗口正在出声时，自动进系统画中画小窗（回 LC 主界面或切走时点小窗还原即回窗口）；回 LC 会自动收起还原。开画中画就自动暂停的问题本版已修：宿主音频会话改为可混音，不再打断多任务里的播放（受「回前台不打断音乐」开关控制）。" in:s];
         [self spacer:s size:14];
         [self section:@"悬浮控件" sub:nil in:s];
         UIView *hideLand=[self switchRowWithTitle:@"横屏时自动隐藏" key:@"hideOrbLandscape" defaultValue:YES tag:36];
@@ -1041,6 +1042,8 @@
         case 42:key=@"audioSceneGuardEnabled";break;
         // v1.3.19: 多任务窗口里标准画中画黑屏的镜像修复（LCOrbitMultitaskUI 读取）。
         case 43:key=@"pipHijackFix";break;
+        // v1.3.19: 回主屏幕自动进系统画中画（LCOrbitMultitaskUI 读取）。
+        case 44:key=@"pipAutoBackground";break;
         case 36:key=@"hideOrbLandscape";break;
         case 45:key=@"wheelDirectHome";break;
         case 58:key=@"edgeHandleAutoFade";break;

@@ -89,14 +89,35 @@ static BOOL GuardSetActiveOptions(id session,SEL selector,BOOL active,AVAudioSes
     return result;
 }
 
-// -[AVAudioSession setCategory:withOptions:error:] — observed only. A non-mixable
-// category applied while the host session is active would interrupt the guest.
+// -[AVAudioSession setCategory:withOptions:error:] — PiPManager's init flips the
+// host session to a non-mixable playback category right when the video-call PiP
+// starts, which interrupts the LiveProcess guest's active session and the guest
+// pauses its player (the "开画中画就自动暂停" symptom). The host process itself
+// never renders media — forcing its playback category mixable keeps the guest
+// uninterrupted. Gated by the same 回前台不打断音乐 switch for an off-switch.
 static BOOL (*OriginalSetCategoryOptions)(id,SEL,NSString *,AVAudioSessionCategoryOptions,NSError **);
 static BOOL GuardSetCategoryOptions(id session,SEL selector,NSString *category,AVAudioSessionCategoryOptions options,NSError **error) {
+    void *caller=__builtin_return_address(0);
+    BOOL mixed=NO;
+    if([category isEqualToString:AVAudioSessionCategoryPlayback] &&
+       !(options & AVAudioSessionCategoryOptionMixWithOthers) &&
+       [LCOrbitAudioGuard deactivationGuardEnabled]) {
+        options|=(AVAudioSessionCategoryOptions)AVAudioSessionCategoryOptionMixWithOthers;
+        mixed=YES;
+    }
     BOOL result=OriginalSetCategoryOptions?OriginalSetCategoryOptions(session,selector,category,options,error):NO;
     AGLog(@"audio-set-category",@{@"requested":category?:@"",@"requestedOptions":@(options),
-        @"caller":AGCaller(__builtin_return_address(0)),@"ok":@(result)});
+        @"mixed":@(mixed),@"caller":AGCaller(caller),@"ok":@(result)});
     return result;
+}
+
+// -[AVAudioSession setCategory:error:] — the legacy entry PiPManager actually
+// calls (AVAudioSessionCategoryPlayback with no options). Route it through the
+// options setter so the mix guard above applies to it uniformly.
+static BOOL (*OriginalSetCategory)(id,SEL,NSString *,NSError **);
+static BOOL GuardSetCategory(id session,SEL selector,NSString *category,NSError **error) {
+    return ((BOOL(*)(id,SEL,NSString *,AVAudioSessionCategoryOptions,NSError **))objc_msgSend)
+        (session,NSSelectorFromString(@"setCategory:withOptions:error:"),category,(AVAudioSessionCategoryOptions)0,error);
 }
 
 // -[AppSceneViewController czfSetSceneForeground:]
@@ -131,6 +152,10 @@ static void AGNotification(NSNotification *note) {
     if(options) details[@"interruptionOptions"]=options;
     id reason=note.userInfo[AVAudioSessionRouteChangeReasonKey];
     if(reason) details[@"routeReason"]=reason;
+    // The silence-hint key constant is not exported by every SDK; the raw value
+    // is the key string itself, so probe it directly.
+    id hint=note.userInfo[@"AVAudioSessionSilenceSecondaryAudioHintType"];
+    if(hint) details[@"silenceHintType"]=hint;
     AGLog(@"audio-lifecycle",details);
 }
 
@@ -185,6 +210,7 @@ static BOOL GuestSetActive(id session,SEL selector,BOOL active,NSError **error) 
         if(![LCOrbitHost isHostUI]) { done=[self installGuestGuard]; return; }
         AGReplace(AVAudioSession.class,@"setActive:withOptions:error:",(IMP)GuardSetActiveOptions,(IMP *)&OriginalSetActiveOptions);
         AGReplace(AVAudioSession.class,@"setCategory:withOptions:error:",(IMP)GuardSetCategoryOptions,(IMP *)&OriginalSetCategoryOptions);
+        AGReplace(AVAudioSession.class,@"setCategory:error:",(IMP)GuardSetCategory,(IMP *)&OriginalSetCategory);
         Class sceneClass=NSClassFromString(@"AppSceneViewController");
         AGReplace(sceneClass,@"czfSetSceneForeground:",(IMP)GuardSceneForeground,(IMP *)&OriginalSceneForeground);
         if(AGLifecycleSignatureMatches(sceneClass))
@@ -194,6 +220,7 @@ static BOOL GuestSetActive(id session,SEL selector,BOOL active,NSError **error) 
         for(NSString *name in @[UIApplicationWillEnterForegroundNotification,UIApplicationDidBecomeActiveNotification,
                                 UIApplicationWillResignActiveNotification,UIApplicationDidEnterBackgroundNotification,
                                 AVAudioSessionInterruptionNotification,AVAudioSessionRouteChangeNotification,
+                                AVAudioSessionSilenceSecondaryAudioHintNotification,
                                 AVAudioSessionMediaServicesWereResetNotification])
             [center addObserver:self selector:@selector(notification:) name:name object:nil];
         AGLog(@"audio-guard-installed",@{@"role":@"host",@"deactivationGuard":@([self deactivationGuardEnabled]),
@@ -210,6 +237,14 @@ static BOOL GuestSetActive(id session,SEL selector,BOOL active,NSError **error) 
 + (BOOL)installGuestGuard {
     AGReplace(AVAudioSession.class,@"setActive:withOptions:error:",(IMP)GuestSetActiveOptions,(IMP *)&GuestOriginalSetActiveOptions);
     AGReplace(AVAudioSession.class,@"setActive:error:",(IMP)GuestSetActive,(IMP *)&GuestOriginalSetActive);
+    // Diagnostics for the PiP pause: the guest's own reaction (interruption,
+    // silence hint, route change) is logged so a remaining pause trigger can be
+    // identified from LCOrbitLog on a real device.
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    for(NSString *name in @[AVAudioSessionInterruptionNotification,
+                            AVAudioSessionSilenceSecondaryAudioHintNotification,
+                            AVAudioSessionRouteChangeNotification])
+        [center addObserver:self selector:@selector(notification:) name:name object:nil];
     AGLog(@"audio-guard-installed",@{@"role":@"guest",@"keepAliveDeactivationBlocked":@(!!GuestOriginalSetActiveOptions),
         @"hookedWithOptions":@(!!GuestOriginalSetActiveOptions),@"hookedPlain":@(!!GuestOriginalSetActive)});
     return !!GuestOriginalSetActiveOptions;
