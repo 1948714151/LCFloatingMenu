@@ -7,7 +7,7 @@
 // Running tasks first: those are one tap away. With nothing in the background
 // the wheel falls back to the launcher inventory so it is never empty.
 - (NSArray *)wheelItems {
-    return [self wheelItemsWithCount:(NSInteger)Clamp(FloatPref(@"wheelItemCount",5),3,9)];
+    return [self wheelItemsWithCount:(NSInteger)Clamp(FMHandleFloat(self.window,@"wheelItemCount",5),3,9)];
 }
 // The count is a parameter so the settings preview can show a value the slider
 // is still deciding on, before it has been written anywhere.
@@ -123,8 +123,8 @@
     // v1.3.12: 数量三态——自动（0，默认）：铺到和内圈一样的疏密度
     // （外圈弧长约 1.5 倍、图标同大小 → 外圈 ≈ 内圈×1.6：5→8、6→10、
     // 9→14，扇形展开节奏均衡）；固定（>0）：用户指定，仍夹 ≥ 内圈+2。
-    if(BoolPref(@"wheelOuterEnabled",YES)) {
-        NSInteger outerPref = outerWant<0 ? (NSInteger)round(FloatPref(@"wheelOuterCount",0)) : outerWant;
+    if(FMHandleBool(self.window,@"wheelOuterEnabled",YES)) {
+        NSInteger outerPref = outerWant<0 ? (NSInteger)round(FMHandleFloat(self.window,@"wheelOuterCount",0)) : outerWant;
         NSInteger outerCount;
         if(outerPref<=0)
             outerCount=(NSInteger)Clamp((CGFloat)llround((double)(want*1.6)),want+2,14);
@@ -271,11 +271,15 @@
 // (the 76° circle at that radius) stand in until the sliders are touched.
 // Nothing is written back; the first slider release saves the new keys.
 - (NSDictionary *)wheelShapeValues {
-    id saved=[HostDefaults() objectForKey:Pref(@"wheelReach")];
+    // v1.3.18.2: 横竖屏分套——横屏先读 land. 键，没调过沿用竖屏的旧交接逻辑。
+    BOOL land=FMWindowIsLandscape(self.window);
+    id saved=[HostDefaults() objectForKey:FMHandleKey(self.window,@"wheelReach")];
+    if(land && ![saved isKindOfClass:NSNumber.class])
+        saved=[HostDefaults() objectForKey:Pref(@"wheelReach")];
     if([saved isKindOfClass:NSNumber.class])
-        return @{@"reach":@(Clamp(FloatPref(@"wheelReach",118),60,260)),
-                 @"span":@(Clamp(FloatPref(@"wheelSpan",229),80,520)),
-                 @"bulge":@(Clamp(FloatPref(@"wheelBulge",90),6,220))};
+        return @{@"reach":@(Clamp(FMHandleFloat(self.window,@"wheelReach",118),60,260)),
+                 @"span":@(Clamp(FMHandleFloat(self.window,@"wheelSpan",229),80,520)),
+                 @"bulge":@(Clamp(FMHandleFloat(self.window,@"wheelBulge",90),6,220))};
     CGFloat radius=Clamp(FloatPref(@"wheelRadius",118),90,170);
     // The built-in arc: half angle 1.33 rad (≈76°), a plain circle — span and
     // bulge follow from the old radius.
@@ -340,14 +344,14 @@
 }
 // The wheel settings beginInView does not take as parameters.
 - (void)applyWheelSettingsTo:(LCOrbitWheel *)wheel {
-    wheel.homeGap=Clamp(FloatPref(@"wheelArcGap",48),20,110);
-    wheel.iconSizeOverride=Clamp(FloatPref(@"wheelIconSize",0),0,64);
+    wheel.homeGap=Clamp(FMHandleFloat(self.window,@"wheelArcGap",48),20,110);
+    wheel.iconSizeOverride=Clamp(FMHandleFloat(self.window,@"wheelIconSize",0),0,64);
     // v1.3.13: 背景效果——压暗/清透玻璃（两个独立开关，可叠加，都默认关）。
     // v1.3.14: 玻璃改真·清透（纯 alpha 白纱，不模糊），浓度各一根滑杆。
-    wheel.dimBackground=BoolPref(@"wheelDimBackground",NO);
-    wheel.glassBackground=BoolPref(@"wheelGlassBackground",NO);
-    wheel.dimAlpha=Clamp(FloatPref(@"wheelDimAlpha",.18),0,.6);
-    wheel.glassAlpha=Clamp(FloatPref(@"wheelGlassAlpha",.25),0,.6);
+    wheel.dimBackground=FMHandleBool(self.window,@"wheelDimBackground",NO);
+    wheel.glassBackground=FMHandleBool(self.window,@"wheelGlassBackground",NO);
+    wheel.dimAlpha=Clamp(FMHandleFloat(self.window,@"wheelDimAlpha",.18),0,.6);
+    wheel.glassAlpha=Clamp(FMHandleFloat(self.window,@"wheelGlassAlpha",.25),0,.6);
     // v1.3: the shape in three decoupled dimensions; wheelShapeValues carries
     // the 1.1.7 wheelRadius handover.
     NSDictionary *shape=[self wheelShapeValues];

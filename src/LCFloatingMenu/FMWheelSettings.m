@@ -225,82 +225,88 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 }
 
 // 停手自动淡化：开关 + 秒数 + 淡化透明度（三行整组搬入，不合行）。
+// v1.3.18.3: 全部键按进页时的手机方向解析（横屏写 land. 前缀键）。
 - (void)addFadeRows:(UIStackView *)rows manager:(FMManager *)manager {
-    [self add:[self switchRow:manager title:@"停手自动淡化" key:@"edgeHandleAutoFade" def:YES tag:58]
+    UIWindow *win=self.view.window?:manager.window;
+    [self add:[self switchRow:manager title:@"停手自动淡化" key:FMHandleKey(win,@"edgeHandleAutoFade") def:YES tag:58]
         to:rows group:FMWheelGroupFade];
-    if(BoolPref(@"edgeHandleAutoFade",YES)) {
+    if(FMHandleBool(win,@"edgeHandleAutoFade",YES)) {
         // v1.3.6: 滑杆范围按反馈改短/放全——秒数 1-10（原 3-30 太长），
         // 透明度 0-100%（原 0-60）。
-        [self add:[self valueRow:manager title:@"停手多久淡化" key:@"edgeHandleFadeDelay" min:1 max:10 def:3 tag:59
+        [self add:[self valueRow:manager title:@"停手多久淡化" key:FMHandleKey(win,@"edgeHandleFadeDelay") min:1 max:10 def:FMHandleFloat(win,@"edgeHandleFadeDelay",3) tag:59
                             format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 秒",v];}]
             to:rows group:FMWheelGroupFade];
-        [self add:[self valueRow:manager title:@"淡化后的透明度" key:@"edgeHandleFadedAlpha" min:0 max:1 def:0.30 tag:60
+        [self add:[self valueRow:manager title:@"淡化后的透明度" key:FMHandleKey(win,@"edgeHandleFadedAlpha") min:0 max:1 def:FMHandleFloat(win,@"edgeHandleFadedAlpha",.30) tag:60
                             format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f%%",v*100];}]
             to:rows group:FMWheelGroupFade];
     }
 }
 
 // 转盘形状：五滑杆带实时预览（伸展/张开/鼓度/图标大小/黄弧距离）。
+// v1.3.18.3: 键按进页时的手机方向解析（横屏 land. 前缀）。
 - (void)addShapeRows:(UIStackView *)rows manager:(FMManager *)manager {
+    UIWindow *win=self.view.window?:manager.window;
     NSDictionary *shape=[manager wheelShapeValues];
-    [self add:[self wheelRow:manager title:@"伸展距离" key:@"wheelReach" min:60 max:260
+    [self add:[self wheelRow:manager title:@"伸展距离" key:FMHandleKey(win,@"wheelReach") min:60 max:260
                           def:[shape[@"reach"] doubleValue] tag:40
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}
                           hint:@"按住拖动，转盘实时伸远收近；张开的宽度和弧的鼓度不变"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"张开宽度" key:@"wheelSpan" min:80 max:520
+    [self add:[self wheelRow:manager title:@"张开宽度" key:FMHandleKey(win,@"wheelSpan") min:80 max:520
                           def:[shape[@"span"] doubleValue] tag:41
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}
                           hint:@"按住拖动，两边图标实时上下张开收拢；伸出的距离和鼓度不变"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"弧的鼓度" key:@"wheelBulge" min:6 max:220
+    [self add:[self wheelRow:manager title:@"弧的鼓度" key:FMHandleKey(win,@"wheelBulge") min:6 max:220
                           def:[shape[@"bulge"] doubleValue] tag:42
                        format:^NSString *(CGFloat v){return [manager wheelBulgeText:v];}
                           hint:@"按住拖动，弧中间实时鼓起压平；到伸展距离就是半圆（最胖）"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"图标大小" key:@"wheelIconSize" min:0 max:64 def:0 tag:44
+    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:0 max:64 def:0 tag:44
                        format:^NSString *(CGFloat v){return [manager wheelIconSizeText:v];}
                           hint:@"最左边是跟随转盘；往右是固定点数，圆弧不变、只有图标变。放不下时自动停在最大值"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"黄弧距离" key:@"wheelArcGap" min:20 max:110 def:48 tag:43
+    [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:20 max:110 def:FMHandleFloat(win,@"wheelArcGap",48) tag:43
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"离圈 %.0f 点",v];}
                           hint:@"按住拖动，屏幕上的黄弧会跟着内外移动；数值越小越贴近图标"]
         to:rows group:FMWheelGroupShape];
 }
 
 // 转盘行为：应用数/第二圈开关+数量/向内拉回桌面/显示形式。
+// v1.3.18.3: 键与显示条件都按进页时的手机方向解析。
 - (void)addBehaviorRows:(UIStackView *)rows manager:(FMManager *)manager {
+    UIWindow *win=self.view.window?:manager.window;
     // v1.3.12: 内圈 3-9（默认 5——图标更大更精致；旧值 4/8 夹进新范围，
     // 老配置不用改）。0 = 自动在左端（外圈疏密度跟内圈走）。
-    [self add:[self valueRow:manager title:@"轮盘应用数" key:@"wheelItemCount" min:3 max:9 def:5 tag:39
+    [self add:[self valueRow:manager title:@"轮盘应用数" key:FMHandleKey(win,@"wheelItemCount") min:3 max:9 def:FMHandleFloat(win,@"wheelItemCount",5) tag:39
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 个",v];}]
         to:rows group:FMWheelGroupBehavior];
-    [self add:[self switchRow:manager title:@"第二圈应用（更多应用上外圈）" key:@"wheelOuterEnabled" def:YES tag:61]
+    [self add:[self switchRow:manager title:@"第二圈应用（更多应用上外圈）" key:FMHandleKey(win,@"wheelOuterEnabled") def:YES tag:61]
         to:rows group:FMWheelGroupBehavior];
-    if(BoolPref(@"wheelOuterEnabled",YES)) {
+    if(FMHandleBool(win,@"wheelOuterEnabled",YES)) {
         // v1.3.12: 数量改为「自动 + 滑杆」——最左（0）= 自动：外圈铺到和内圈
         // 一样的疏密度（内圈×1.6：5→8、6→10、9→14），扇形节奏均衡；往右是
         // 固定数量。和「图标大小：最左边是跟随转盘」同一语言。
         [self add:[self outerCountRow:manager]
             to:rows group:FMWheelGroupBehavior];
     }
-    [self add:[self switchRow:manager title:@"向内拉直接回桌面（不出转盘）" key:@"wheelDirectHome" def:NO tag:45]
+    [self add:[self switchRow:manager title:@"向内拉直接回桌面（不出转盘）" key:FMHandleKey(win,@"wheelDirectHome") def:NO tag:45]
         to:rows group:FMWheelGroupBehavior];
     // v1.3.13: 背景效果 A/B——两个独立开关，可叠加可全关。拖形状滑杆
     // （如「伸展距离」）实时预览效果，选定留哪个后删另一个。
-    [self add:[self switchRow:manager title:@"展开时压暗背景（黑色遮罩）" key:@"wheelDimBackground" def:NO tag:63]
+    [self add:[self switchRow:manager title:@"展开时压暗背景（黑色遮罩）" key:FMHandleKey(win,@"wheelDimBackground") def:NO tag:63]
         to:rows group:FMWheelGroupBehavior];
-    if(BoolPref(@"wheelDimBackground",NO)) {
+    if(FMHandleBool(win,@"wheelDimBackground",NO)) {
         // v1.3.15: 压暗浓度——按住时把黑纱直接铺满当前界面（看到的就是
         // 轮盘展开时的真实背景效果），拖动实时变深变浅，松手落值、纱淡出。
-        [self add:[self alphaRow:manager title:@"压暗浓度" key:@"wheelDimAlpha" def:0.18 tag:66]
+        [self add:[self alphaRow:manager title:@"压暗浓度" key:FMHandleKey(win,@"wheelDimAlpha") def:FMHandleFloat(win,@"wheelDimAlpha",.18) tag:66]
             to:rows group:FMWheelGroupBehavior];
     }
-    [self add:[self switchRow:manager title:@"展开时清透玻璃（白纱，不模糊内容）" key:@"wheelGlassBackground" def:NO tag:64]
+    [self add:[self switchRow:manager title:@"展开时清透玻璃（白纱，不模糊内容）" key:FMHandleKey(win,@"wheelGlassBackground") def:NO tag:64]
         to:rows group:FMWheelGroupBehavior];
-    if(BoolPref(@"wheelGlassBackground",NO)) {
+    if(FMHandleBool(win,@"wheelGlassBackground",NO)) {
         // v1.3.15: 玻璃浓度——同上，白纱实时预览。
-        [self add:[self alphaRow:manager title:@"玻璃浓度" key:@"wheelGlassAlpha" def:0.25 tag:67]
+        [self add:[self alphaRow:manager title:@"玻璃浓度" key:FMHandleKey(win,@"wheelGlassAlpha") def:FMHandleFloat(win,@"wheelGlassAlpha",.25) tag:67]
             to:rows group:FMWheelGroupBehavior];
     }
     if(FMHostUI() && [LCOrbitMultitask isEnabled]) {
@@ -401,7 +407,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     UIStackView *s=[UIStackView new];
     s.axis=UILayoutConstraintAxisVertical;
     s.alignment=UIStackViewAlignmentFill;
-    [manager settingValueSlider:s title:@"第二圈应用数" key:@"wheelOuterCount" min:0 max:14 def:0 tag:62
+    [manager settingValueSlider:s title:@"第二圈应用数" key:FMHandleKey(self.view.window?:manager.window,@"wheelOuterCount") min:0 max:14 def:FMHandleFloat(self.view.window?:manager.window,@"wheelOuterCount",0) tag:62
                          format:^NSString *(CGFloat v){
         if(v<0.5) return @"自动";
         return [NSString stringWithFormat:@"%.0f 个",v];

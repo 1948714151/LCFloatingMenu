@@ -35,7 +35,7 @@
 #endif
 
 // 版本号只在这里改；build\build-win.ps1 会读它命名输出目录。提交号由脚本从 git 自动嵌入。
-#define FM_MENU_VERSION @"1.3.18.2"
+#define FM_MENU_VERSION @"1.3.18.3"
 #ifndef FM_BUILD_COMMIT
 #define FM_BUILD_COMMIT @"unknown"
 #endif
@@ -46,6 +46,7 @@
 extern BOOL FMWindowIsLandscape(UIWindow *window);
 extern NSString *FMHandleKey(UIWindow *window, NSString *base);
 extern CGFloat FMHandleFloat(UIWindow *window, NSString *base, CGFloat def);
+extern BOOL FMHandleBool(UIWindow *window, NSString *base, BOOL def);
 
 // 1.1.5: hold length comes from the "长按时长" slider (holdOpenSeconds); this
 // reads it fresh each call. Always within 0.10–2.00 s, default 0.35.

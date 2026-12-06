@@ -39,6 +39,11 @@ CGFloat FMHandleFloat(UIWindow *window, NSString *base, CGFloat def) {
     if(!FMWindowIsLandscape(window)) return FloatPref(base,def);
     return FloatPref([@"land." stringByAppendingString:base],FloatPref(base,def));
 }
+// 开关同理（停手自动淡化/第二圈/回桌面/背景效果等轮盘行为开关）。
+BOOL FMHandleBool(UIWindow *window, NSString *base, BOOL def) {
+    if(!FMWindowIsLandscape(window)) return BoolPref(base,def);
+    return BoolPref([@"land." stringByAppendingString:base],BoolPref(base,def));
+}
 // Sentinel payload for the wheel entry that leaves the current app and goes
 // back to the desktop.
 NSString *const FMWheelHomePayload=@"__fm.wheel.home__";

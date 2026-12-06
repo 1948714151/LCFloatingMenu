@@ -361,7 +361,7 @@
     // v1.3.4: 本分支从 22 行瘦身——把手样式/停手淡化/转盘形状/转盘行为（含
     // 第二圈、向内拉回桌面、显示形式）整组搬进「轮盘设置」子页（微珠侧边栏
     // 同款手风琴），翻不过来的问题在子页里一次展开一组地解决。
-    [self settingValueSlider:s title:@"转盘应用数" key:@"wheelItemCount" min:4 max:8 def:6 tag:39
+    [self settingValueSlider:s title:@"转盘应用数" key:FMHandleKey(self.settingsWindow?:self.window,@"wheelItemCount") min:4 max:8 def:FMHandleFloat(self.settingsWindow?:self.window,@"wheelItemCount",6) tag:39
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 个",v];}];
     [self spacer:s size:10];
     [self addRow:FMSettingsNavigationRow(@"轮盘设置",@"把手样式、停手淡化、转盘形状与第二圈、向内拉回桌面",
@@ -533,8 +533,12 @@
     NSString *key=[self valueSliderKeyForTag:slider.tag];
     if(!key) return;
     // v1.3.18.2: 把手三滑杆横竖屏分套——落值写当前方向自己的键（竖屏原名，
-    // 横屏 land. 前缀），跟手机方向走。
-    if(slider.tag==55||slider.tag==56||slider.tag==57)
+    // 横屏 land. 前缀），跟手机方向走。v1.3.18.3: 扩到整套轮盘设置
+    // （应用数/形状五滑杆/把手三滑杆/淡化两滑杆/第二圈数/背景浓度）。
+    if(slider.tag==39||(slider.tag>=40&&slider.tag<=44)||
+       slider.tag==55||slider.tag==56||slider.tag==57||
+       slider.tag==59||slider.tag==60||slider.tag==62||
+       slider.tag==66||slider.tag==67)
         key=FMHandleKey(slider.window?:self.window,key);
     // 1.1.5: the hold-length slider steps in 0.05 s; 1.1.7: keep-alive minutes
     // step in 5; v1.3: the wheel's belly steps in 0.05; v1.3.1: the handle's
@@ -1059,6 +1063,9 @@
         case 4:key=AppPref();break;
         default:return;
     }
+    // v1.3.18.3: 轮盘行为/淡化开关横竖屏分套——写当前方向自己的键。
+    if(sw.tag==45||sw.tag==58||sw.tag==61||sw.tag==63||sw.tag==64)
+        key=FMHandleKey(sw.window?:self.window,key);
     SetPref(key,@(sw.isOn));
     if(sw.tag==28) {
         [[LCOrbitKeepAlive shared] refreshConfiguration];

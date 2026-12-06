@@ -246,8 +246,8 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
     // （凸出宽度/长度滑杆的值）实时判定，不再整块 60×120 全响应。
     // 高度保护：水滴形态极限参数下可视高度可能超过 120，热区框架跟着撑大，
     // 保证可视部分永远在命中范围内（宽度 60 恒够：reach 上限 34 + 余量）。
-    FMHandleMetrics hm=FMHandleMetricsFor(Clamp(FloatPref(@"edgeHandleReach",22),14,34),
-                                          Clamp(FloatPref(@"edgeHandleLength",56),40,120),
+    FMHandleMetrics hm=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+                                          Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                           FMOrbStyleValue(@"orbSoftness"),
                                           FMOrbHandleIsCapsule(),
                                           FMOrbStyleValue(@"orbCapsuleCorner"));
@@ -326,7 +326,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
             if(_edgeHandleIntent==1) {
                 if(inward>_edgeHandlePulledInward) _edgeHandlePulledInward=inward;
                 if(!_wheelActive) {
-                    if(!BoolPref(@"wheelDirectHome",NO)) {
+                    if(!FMHandleBool(self.window,@"wheelDirectHome",NO)) {
                         // 转盘从把手位置长出来；开张那一下轻震一下。
                         if([self beginWheelAtAnchor:handle.center])
                             FMHaptic(UIImpactFeedbackStyleLight,.35);
@@ -353,7 +353,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
             if(_edgeHandleIntent==1) {
                 if(_wheelActive) {
                     [self endWheelAndActivate];
-                } else if(BoolPref(@"wheelDirectHome",NO) && _edgeHandlePulledInward>=14) {
+                } else if(FMHandleBool(self.window,@"wheelDirectHome",NO) && _edgeHandlePulledInward>=14) {
                     // 「向内拉直接回桌面」开着：不出转盘，拉够 14 点松手回桌面。
                     FMLog(@"edge-wheel",@"direct-home");
                     [self goHomeSwipe];
@@ -412,11 +412,11 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
 
 - (void)edgeHandleScheduleFade {
     [self edgeHandleCancelFade];
-    if(!BoolPref(@"edgeHandleAutoFade",YES)) return;
+    if(!FMHandleBool(self.window,@"edgeHandleAutoFade",YES)) return;
     if(!_edgeHandleHandle || _edgeHandleIntent!=0 || _wheelActive) return;
     __weak typeof(self) weakSelf=self;
     // v1.3.6: 滑杆范围改 1-10 秒（原 3-30 太长，实际没人等 30 秒）。
-    _edgeHandleFadeTimer=[NSTimer scheduledTimerWithTimeInterval:Clamp(FloatPref(@"edgeHandleFadeDelay",3),1,10)
+    _edgeHandleFadeTimer=[NSTimer scheduledTimerWithTimeInterval:Clamp(FMHandleFloat(self.window,@"edgeHandleFadeDelay",3),1,10)
                                                         repeats:NO
                                                           block:^(NSTimer *t){ [weakSelf edgeHandleFade]; }];
 }
@@ -429,7 +429,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
     _edgeHandleFaded=YES;
     // v1.3.6: 淡化透明度上限放全（0-100%，原 0-60）；下限仍保 3%——低于 1%
     // 系统会把视图从命中测试里剔除，把手就点不到了。
-    CGFloat faded=MAX(.03,Clamp(FloatPref(@"edgeHandleFadedAlpha",.3),0,1));
+    CGFloat faded=MAX(.03,Clamp(FMHandleFloat(self.window,@"edgeHandleFadedAlpha",.3),0,1));
     UIView *handle=_edgeHandleHandle;
     [UIView animateWithDuration:.45 delay:0
                         options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionAllowUserInteraction
