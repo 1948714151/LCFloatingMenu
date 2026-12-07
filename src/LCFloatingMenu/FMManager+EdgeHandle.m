@@ -58,7 +58,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                                          FMOrbHandleIsCapsule(),
                                          FMOrbStyleValue(@"orbCapsuleCorner"));
     CGSize size=FMHandleFrameSize(m);
-    // 透明度：微珠浓度 × 这个系数（默认 50% = 比微珠清透一半）。
+    // v1.3.18.12: 「把手透明度」= 胶囊主题色浓度（默认 50%），100% ≈ 纯主题色。
     CGFloat alpha=Clamp(FMHandleFloat(self.window,@"edgeHandleAlpha",.5),.2,1);
     // 贴墙摆：左边贴热区左缘，右边贴热区右缘，垂直居中。
     CGRect f=CGRectMake(left?0:hit.bounds.size.width-size.width,
@@ -97,7 +97,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                      (FMMenuDark()?.42:.32)].CGColor;
     rim.lineWidth=.7;
     [glass.layer addSublayer:rim];
-    // 表面高光 + 胶囊主体：微珠同款结构，浓度 = 微珠 × 透明度滑杆（默认 50%）。
+    // 表面高光（白）+ 胶囊主体（主题色）：胶囊浓度 = 透明度滑杆，玻璃质感保留。
     CAGradientLayer *surface=[CAGradientLayer layer];
     surface.frame=glass.bounds;
     surface.colors=@[(id)[UIColor.whiteColor colorWithAlphaComponent:.08*alpha].CGColor,
@@ -109,12 +109,15 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     CAGradientLayer *capsule=[CAGradientLayer layer];
     capsule.frame=CGRectMake(0,(body.bounds.size.height-size.height)*.5,
                              m.reach,size.height);
-    capsule.colors=FMMenuDark()?@[(id)[UIColor.whiteColor colorWithAlphaComponent:.24*alpha].CGColor,
-                                  (id)[UIColor.whiteColor colorWithAlphaComponent:.09*alpha].CGColor,
-                                  (id)[UIColor.whiteColor colorWithAlphaComponent:.18*alpha].CGColor]:
-                                 @[(id)[UIColor.blackColor colorWithAlphaComponent:.16*alpha].CGColor,
-                                  (id)[UIColor.blackColor colorWithAlphaComponent:.07*alpha].CGColor,
-                                  (id)[UIColor.blackColor colorWithAlphaComponent:.12*alpha].CGColor];
+    // v1.3.18.12: 胶囊主体改主题色——透明度滑杆=主题色浓度，100%（alpha=1）
+    // ≈ 纯主题色（0.90），越低越透出底下的玻璃；表面高光/描边保留玻璃感。
+    UIColor *accent=FMAccent();
+    capsule.colors=FMMenuDark()?@[(id)[accent colorWithAlphaComponent:.95*alpha].CGColor,
+                                  (id)[accent colorWithAlphaComponent:.55*alpha].CGColor,
+                                  (id)[accent colorWithAlphaComponent:.75*alpha].CGColor]:
+                                 @[(id)[accent colorWithAlphaComponent:.90*alpha].CGColor,
+                                   (id)[accent colorWithAlphaComponent:.50*alpha].CGColor,
+                                   (id)[accent colorWithAlphaComponent:.70*alpha].CGColor];
     capsule.locations=@[@0,@.52,@1];
     capsule.startPoint=CGPointMake(left?1:0,0);capsule.endPoint=CGPointMake(left?0:1,1);
     capsule.cornerCurve=kCACornerCurveCircular;
@@ -194,7 +197,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                      (FMMenuDark()?.42:.32)].CGColor;
     rim.lineWidth=.7;
     [glass.layer addSublayer:rim];
-    // 表面高光 + 胶囊主体（浓度系数 = 透明度滑杆值）。
+    // 表面高光（白）+ 胶囊主体（主题色，浓度 = 透明度滑杆值）。
     CAGradientLayer *surface=[CAGradientLayer layer];
     surface.frame=glass.bounds;
     surface.colors=@[(id)[UIColor.whiteColor colorWithAlphaComponent:.08*a].CGColor,
@@ -205,12 +208,14 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     [glass.layer addSublayer:surface];
     CAGradientLayer *capsule=[CAGradientLayer layer];
     capsule.frame=CGRectMake(0,0,m.reach*scale,body.bounds.size.height);
-    capsule.colors=FMMenuDark()?@[(id)[UIColor.whiteColor colorWithAlphaComponent:.24*a].CGColor,
-                                  (id)[UIColor.whiteColor colorWithAlphaComponent:.09*a].CGColor,
-                                  (id)[UIColor.whiteColor colorWithAlphaComponent:.18*a].CGColor]:
-                                 @[(id)[UIColor.blackColor colorWithAlphaComponent:.16*a].CGColor,
-                                   (id)[UIColor.blackColor colorWithAlphaComponent:.07*a].CGColor,
-                                   (id)[UIColor.blackColor colorWithAlphaComponent:.12*a].CGColor];
+    // 与真把手同画法（edgeHandleBuildVisualInView）：主题色胶囊，100% ≈ 纯主题色。
+    UIColor *accent=FMAccent();
+    capsule.colors=FMMenuDark()?@[(id)[accent colorWithAlphaComponent:.95*a].CGColor,
+                                  (id)[accent colorWithAlphaComponent:.55*a].CGColor,
+                                  (id)[accent colorWithAlphaComponent:.75*a].CGColor]:
+                                 @[(id)[accent colorWithAlphaComponent:.90*a].CGColor,
+                                   (id)[accent colorWithAlphaComponent:.50*a].CGColor,
+                                   (id)[accent colorWithAlphaComponent:.70*a].CGColor];
     capsule.locations=@[@0,@.52,@1];
     capsule.startPoint=CGPointMake(left?1:0,0);capsule.endPoint=CGPointMake(left?0:1,1);
     capsule.cornerCurve=kCACornerCurveCircular;
@@ -228,10 +233,9 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 - (void)drawEdgeHandle {
     UIView *host=self.overlayView;
     if(!host || !self.window) return;
-    // 两个入口不能同时在：微珠、边缘热区、抽屉全部退场。
+    // 两个入口不能同时在：微珠、抽屉全部退场。
     [self.orb removeFromSuperview];
     self.orb=nil;
-    [self removeEdgeHotspot];
     if(self.isOpen) {
         self.isOpen=NO;
         [self removePanel];
@@ -420,8 +424,6 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 // 淡到的透明度下限 3%：低于 1% 系统会把视图从命中测试里剔除，把手就点不到了。
 
 - (void)edgeHandleScheduleFade {
-    // 1.3.18.10: 把手上有交互收尾 = 有操作，自动再隐藏计时重新起跑。
-    [self orbRehideSchedule];
     [self edgeHandleCancelFade];
     if(!FMHandleBool(self.window,@"edgeHandleAutoFade",YES)) return;
     if(!_edgeHandleHandle || _edgeHandleIntent!=0 || _wheelActive) return;

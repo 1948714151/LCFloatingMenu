@@ -157,8 +157,6 @@
 }
 
 - (void)scheduleOrbFade {
-    // 1.3.18.10: 微珠上有交互收尾 = 有操作，自动再隐藏计时重新起跑。
-    [self orbRehideSchedule];
     [self.orbFadeTimer invalidate];
     if(!BoolPref(@"idleFade",YES)) return;
     if(self.isOpen || !self.orb) return;
@@ -377,113 +375,13 @@
 }
 // The parked bead/handle leaves an invisible reveal hotspot. 1.3.18.4 root
 // causes (fake-rotation layer sync, full-edge strip, inward pan) and the
-// 1.3.18.6 double toggle gate still apply. 1.3.18.11: the strip is a plain
-// subview of the overlay LAYER again — the same window that hosts the visible
-// handle. The independent-window carrier (1.3.18.8-10) is dead in guests:
-// the 1.3.18.10 log shows it fully registered/visible/topmost yet never
-// consulted for hit-testing, while the handle in the overlay window always
-// received touches (user proof: with auto-hide off everything works). The
-// clipping that once pushed us to a window is fixed by the layer sync since
-// 1.3.18.8 (log: overlay layer always equals window size, zero squeeze).
-// Shape: the handle's own hit area (1.3.18.9), same-window delivery.
-- (void)installEdgeHotspot {
-    if(!self.window || !self.overlayView) return;
-    if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
-    // 设置页在上时绝不装：热区条在层内会压住内嵌设置页的边缘。关页路径
-    // （closePresentedSettings/closeSettings→draw）会重新装上。
-    if(self.settingsScreen || self.settingsWindow) { [self removeEdgeHotspot]; return; }
-    [self syncOverlayLayerToWindow];
-    CGRect windowBounds=self.window.bounds;
-    BOOL handleMode=[self switchGestureIndex]==2;
-    BOOL left=handleMode?[self edgeHandleLeft]:BoolPref(@"onLeft",NO);
-    // 热区跟把手同形同位（v1.3.18.9）：侧滑轮盘=把手的命中区（60 宽 × 可视
-    // 高+24，与 drawEdgeHandle 同一算法，改把手命中区时两边要同步改），摆在
-    // 把手的停靠点上，呼出的把手正好出现在手指下面；微珠=珠子位置四周放宽
-    // 14 点方便点中。坐标系=overlay 层（纠层后层尺寸恒等于窗口尺寸）。
-    CGRect frame;
-    if(handleMode) {
-        FMHandleMetrics hm=FMHandleMetricsFor(
-            Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
-            Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
-            FMOrbStyleValue(@"orbSoftness"),FMOrbHandleIsCapsule(),
-            FMOrbStyleValue(@"orbCapsuleCorner"));
-        CGFloat hitH=MAX(FMEdgeHandleHitHeight,FMHandleFrameSize(hm).height+24);
-        CGPoint center=[self edgeHandleCenter];
-        frame=CGRectMake(center.x-FMEdgeHandleHitWidth*.5,center.y-hitH*.5,
-            FMEdgeHandleHitWidth,hitH);
-    } else {
-        frame=CGRectInset([self orbFrame],-14,-14);
-    }
-    frame=CGRectIntersection(frame,self.overlayView.bounds);
-    // 窗口栈诊断保留（签名变化才记）：guest 里还有谁、guest-top 多少，排查
-    // 高层窗遮挡时一眼见底。
-    UIWindowScene *scene=self.window.windowScene;
-    NSInteger guestTop=UIWindowLevelNormal;
-    NSMutableString *stack=[NSMutableString stringWithString:@"["];
-    if(scene) for(UIWindow *w in scene.windows) {
-        if(w.hidden) continue;
-        NSString *cls=NSStringFromClass(w.class);
-        BOOL ours=[cls hasPrefix:@"LCOrbit"]||[cls hasPrefix:@"FM"];
-        if(!ours && w.windowLevel>guestTop) guestTop=w.windowLevel;
-        [stack appendFormat:@"%@%@(%.0f|%.0f,%.0f,%.0fx%.0f)%@%@ ",
-            stack.length>1?@"":@"",cls,w.windowLevel,
-            w.frame.origin.x,w.frame.origin.y,w.frame.size.width,w.frame.size.height,
-            w.isKeyWindow?@"K":@"",ours?@"*":@""];
-    }
-    [stack appendString:@"]"];
-    static NSString *sLastWinStack=nil;
-    if(![stack isEqualToString:sLastWinStack]) {
-        sLastWinStack=[stack copy];
-        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-win-stack guest-top %ld %@",
-            (long)guestTop,stack]);
-    }
-    // 换了层（场景切换后 mountModule 给的是新视图）就整体重挂；同一层只更新
-    // frame 并顶到最前，防止后续模块视图把它压在下面。
-    if(_edgeHotspot && _edgeHotspot.superview!=self.overlayView)
-        [self removeEdgeHotspot];
-    if(!_edgeHotspot) {
-        UIView *hot=[[UIView alloc] initWithFrame:frame];
-        // Completely invisible: a parked bead leaves nothing on screen. The
-        // handle-shaped region is still there to be tapped, so one touch brings
-        // the bead back. No autoresizing: the frame is recomputed on every
-        // install (draw parks → install on every layout pass).
-        hot.backgroundColor=UIColor.clearColor;
-        hot.accessibilityLabel=@"呼出微珠";
-        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
-            action:@selector(revealOrbFromHotspot)];
-        tap.numberOfTapsRequired=1;
-        [hot addGestureRecognizer:tap];
-        UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
-            action:@selector(edgeHotspotPan:)];
-        [hot addGestureRecognizer:pan];
-        [self.overlayView addSubview:hot];
-        [self.overlayView bringSubviewToFront:hot];
-        _edgeHotspot=hot;
-    } else {
-        _edgeHotspot.frame=frame;
-        [self.overlayView bringSubviewToFront:_edgeHotspot];
-    }
-    [self edgeHotspotBeatStart];
-    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ layer %.0fx%.0f win %.0fx%.0f strip %.0f,%.0f %.0fx%.0f in-layer %d",
-        left?@"left":@"right",
-        CGRectGetWidth(self.overlayView.bounds),CGRectGetHeight(self.overlayView.bounds),
-        CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
-        frame.origin.x,frame.origin.y,CGRectGetWidth(frame),CGRectGetHeight(frame),
-        CGRectContainsRect(self.overlayView.bounds,frame)]);
-}
-// 侧拉呼出：拖动方向水平占优且朝屏幕内超过 14 点即触发（斜着拉也认）。
-- (void)edgeHotspotPan:(UIPanGestureRecognizer *)g {
-    if(g.state!=UIGestureRecognizerStateChanged) return;
-    CGPoint t=[g translationInView:g.view];
-    BOOL left=CGRectGetMinX(g.view.frame)<1;
-    CGFloat inward=left?t.x:-t.x;
-    if(fabs(t.x)>fabs(t.y) && inward>=14) [self revealOrbFromHotspot];
-}
-- (void)removeEdgeHotspot {
-    [_edgeHotspot removeFromSuperview];
-    _edgeHotspot=nil;
-    [self edgeHotspotBeatStop];
-}
+// ---------------------------------------------------------------------------
+// v1.3.18.12: 「点边缘或侧拉呼出」热区整套退役。
+// 根因（四轮日志实锤）：LC 对 guest 横屏触摸做假旋转路由，事件直接投进主窗
+// guest 内容、绕过标准窗口 hit-test——独立窗（18.8-18.10）与层内条（18.11）
+// 两种载体在 guest 横屏都从未被问询过一次；竖屏一切正常。热区无法在 guest
+// 横屏成立，功能砍掉：横屏自动隐藏保留，呼出走转回竖屏或 LC 底栏微珠。
+// ---------------------------------------------------------------------------
 // 1.3.18.4: LC 的强制横屏是「假旋转」——窗口 frame 被直接改成横屏尺寸，但
 // 悬浮层的根视图可能还保持竖屏 bounds（updateFrame 会把层摆回根视图尺寸）。
 // 层比窗口小，按窗口坐标摆的子视图（热区/抽屉/把手）就落到层外：不可见、
@@ -496,93 +394,6 @@
        windowSize.width<=0 || windowSize.height<=0) return;
     if(!CGSizeEqualToSize(self.overlayView.bounds.size,windowSize))
         self.overlayView.frame=self.window.bounds;
-}
-- (void)revealOrbFromHotspot {
-    if(BoolPref(@"orbHidden",NO)) SetPref(@"orbHidden",@NO);
-    _orbPokedInLandscape=YES;
-    [self removeEdgeHotspot];
-    // 呼出的微珠仍住在 overlay 层里；层若刚被挤歪，先纠回窗口尺寸再画，
-    // 否则珠子会出现在错误位置。
-    [self syncOverlayLayerToWindow];
-    [self draw];
-    FMHaptic(UIImpactFeedbackStyleLight,.4);
-    FMLog(@"orb-reveal",@"edge-hotspot");
-    // 1.3.18.10: 「呼出后无操作自动再隐藏」子开关——无操作计时从这一刻起跑。
-    [self orbRehideSchedule];
-}
-// ---------------------------------------------------------------------------
-// 1.3.18.10: 呼出后无操作自动再隐藏（「点边缘或侧拉呼出」的子开关）。
-// 呼出起跑计时；任何交互（微珠/把手的手势收尾、菜单开合）都重新起跑；到点
-// 时若抽屉/设置/手势正在用则放弃本次（下次交互重新起跑），否则清掉
-// _orbPokedInLandscape 走 draw 的 parked 分支——珠子收起、热区装回，和横屏
-// 自动隐藏同一套路。
-- (void)orbRehideSchedule {
-    [_orbRehideTimer invalidate];_orbRehideTimer=nil;
-    if(!BoolPref(@"edgeRevealAutoRehide",NO)) return;
-    if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
-    CGFloat delay=Clamp(FloatPref(@"edgeRevealAutoRehideDelay",5),3,15);
-    __weak typeof(self) weakSelf=self;
-    _orbRehideTimer=[NSTimer scheduledTimerWithTimeInterval:delay repeats:NO
-        block:^(NSTimer *t){ [weakSelf orbRehideFire]; }];
-}
-- (void)orbRehideCancel {
-    [_orbRehideTimer invalidate];_orbRehideTimer=nil;
-}
-- (void)orbRehideFire {
-    [_orbRehideTimer invalidate];_orbRehideTimer=nil;
-    if(!BoolPref(@"edgeRevealAutoRehide",NO)) return;
-    if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
-    // 正在被使用就不藏：抽屉/设置开着、拖拽或轮盘进行中。下次交互结束会
-    // 重新起跑，不会出现「用着用着突然被收走」。
-    if(self.isOpen || _morphActive || self.settingsScreen || self.settingsWindow ||
-       _isPanning || _wheelActive) return;
-    FMLog(@"orb-reveal",@"auto-rehide");
-    _orbPokedInLandscape=NO;
-    [self draw];
-}
-// ---------------------------------------------------------------------------
-// 1.3.18.10: 热区心跳诊断（装窗期间每 2 秒一拍）。guest 死区的最后一块盲区：
-// 日志 dump 永远在建窗前跑，看不到热区窗自己。心跳直接报——窗口是否注册进
-// scene.windows、hidden/层级/frame/条带位置、以及跨 scene 的全量窗口概览
-// （别的 scene 里若有更高的窗，top-foreign 直接暴露它是谁）。状态没变时
-// 每 6 拍（约 12 秒）也记一条全量，保证死区里始终有可对的日志。
-- (void)edgeHotspotBeatStart {
-    [_edgeHotspotBeatTimer invalidate];_edgeHotspotBeatTimer=nil;
-    __weak typeof(self) weakSelf=self;
-    _edgeHotspotBeatTimer=[NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES
-        block:^(NSTimer *t){ [weakSelf edgeHotspotBeat]; }];
-}
-- (void)edgeHotspotBeatStop {
-    [_edgeHotspotBeatTimer invalidate];_edgeHotspotBeatTimer=nil;
-}
-- (void)edgeHotspotBeat {
-    if(!_edgeHotspot || !_edgeHotspot.superview) { [self edgeHotspotBeatStop]; return; }
-    UIView *layer=_edgeHotspot.superview;
-    UIWindow *win=layer.window;
-    CGPoint stripMid=CGPointMake(CGRectGetMidX(_edgeHotspot.frame),CGRectGetMidY(_edgeHotspot.frame));
-    // 无事件探针：整窗命中树在条带中心认不认领（应认领热区条 UIView）。
-    // hitTest 通知/日志只对真实触摸事件发（见 LCOrbitPassThroughWindow），
-    // 这里的程序化探针不会伪造"屏幕被摸"。
-    UIView *claimed=win?[win hitTest:stripMid withEvent:nil]:nil;
-    static NSUInteger sBeat=0;
-    sBeat++;
-    static NSString *sLastBeat=nil;
-    // 层尺寸 vs 窗尺寸：1.3.18.7 时代层内热区的死因就是层被假旋转挤歪——
-    // 纠层机制若再失效，这里第一个报警（squeeze 1）。
-    BOOL squeeze=win && !CGRectEqualToRect(layer.bounds,win.bounds);
-    NSString *sig=[NSString stringWithFormat:@"hid %d layer %.0fx%.0f win %.0fx%.0f squeeze %d strip %.0f,%.0f %.0fx%.0f in-layer %d claim %@",
-        win?(int)win.hidden:-1,
-        CGRectGetWidth(layer.bounds),CGRectGetHeight(layer.bounds),
-        win?CGRectGetWidth(win.bounds):0,win?CGRectGetHeight(win.bounds):0,
-        squeeze,
-        _edgeHotspot.frame.origin.x,_edgeHotspot.frame.origin.y,
-        CGRectGetWidth(_edgeHotspot.frame),CGRectGetHeight(_edgeHotspot.frame),
-        CGRectContainsRect(layer.bounds,_edgeHotspot.frame),
-        claimed?NSStringFromClass(claimed.class):@"nil"];
-    if(![sig isEqualToString:sLastBeat] || sBeat%6==1) {
-        sLastBeat=sig;
-        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-beat %@",sig]);
-    }
 }
 - (UIView *)orbPreviewWithFrame:(CGRect)frame left:(BOOL)left {
     CGFloat w=frame.size.width,h=frame.size.height;

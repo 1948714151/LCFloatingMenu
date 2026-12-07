@@ -100,6 +100,9 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     ]];
     self.stack=stack;
     FMManager *manager=[FMManager shared];
+    // v1.3.18.12: 页顶说明——轮盘设置的滑杆横竖屏各存一套（FMHandleKey 竖屏
+    // 原名/横屏 land. 前缀），避免用户竖屏调完参数以为横屏也生效。
+    [manager note:@"下面的滑杆横竖屏各存一套：竖屏调的只管竖屏，横屏调的只管横屏。要调横屏参数，把手机横过来再进本页调。" in:stack];
     [manager section:@"预览" sub:@"展开分组拖动里面的滑杆，屏幕上的真轮盘实时跟着变；松手后约一秒半自动收起。" in:stack];
     for(NSInteger group=0;group<FMWheelGroupCount;group++) [self addGroup:(FMWheelGroup)group];
     [self applyVisibilityAnimated:NO];

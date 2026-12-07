@@ -163,40 +163,32 @@
         self.isOpen=NO;
         [self removePanel];
         [self.orb removeFromSuperview];self.orb=nil;
-        [self removeEdgeHotspot];
         [self teardownEdgeHandle];
         return;
     }
     // v1.3.1: 切换手势三选一——侧滑轮盘模式微珠退场，屏幕上只有边缘把手；
-    // 横屏自动隐藏对它同样生效（走下面的 parked 分支，边缘热区/转回竖屏恢复）。
+    // 横屏自动隐藏对它同样生效（走下面的 parked 分支，转回竖屏恢复）。
     BOOL handleMode=([self switchGestureIndex]==2);
     // Parked: the bead is off screen on purpose (landscape, or the manual
-    // switch). A transparent strip on the edge brings it back on one tap.
+    // switch). v1.3.18.12: 呼出热区退役——恢复入口=转回竖屏或 LC 底栏微珠。
     BOOL landscape=CGRectGetWidth(self.window.bounds)>CGRectGetHeight(self.window.bounds);
     // 1.3.18.8 诊断：窗口方向类翻转只在变化时记一条（静态节流），日志里能
-    // 直接对出「翻转→重装热区」的时间线。
+    // 直接对出「翻转→重画」的时间线。
     static BOOL sLastLandscape=NO,sLastValid=NO;
     if(!sLastValid || sLastLandscape!=landscape) {
         sLastLandscape=landscape; sLastValid=YES;
         FMLog(@"orb-reveal",[NSString stringWithFormat:@"fm-window-flip %@ %.0fx%.0f",
             landscape?@"land":@"port",CGRectGetWidth(self.window.bounds),CGRectGetHeight(self.window.bounds)]);
     }
-    if(!landscape) _orbPokedInLandscape=NO;
     BOOL parked=(!handleMode && BoolPref(@"orbHidden",NO)) ||
-        (landscape && BoolPref(@"hideOrbLandscape",YES) && !_orbPokedInLandscape);
+        (landscape && BoolPref(@"hideOrbLandscape",YES));
     if(parked) {
         self.isOpen=NO;
         [self removePanel];
         [self.orb removeFromSuperview];self.orb=nil;
         [self teardownEdgeHandle];
-        // 1.3.18.1: rebuild the hotspot on every draw — the old one-shot install
-        // kept the pre-rotation frame, so after rotating to landscape the strip
-        // drifted off the edge and taps/swipes never landed on it.
-        [self removeEdgeHotspot];
-        [self installEdgeHotspot];
         return;
     }
-    [self removeEdgeHotspot];
     if(handleMode) {
         [self drawEdgeHandle];
         return;
@@ -378,10 +370,7 @@
     [self endScrubAnimated:NO];
     [self cancelOrbFade];
     [self edgeHandleCancelFade];
-    // 1.3.18.10: 呼出后自动再隐藏的计时随场景断开一并作废。
-    [self orbRehideCancel];
-    // 1.3.18.8: 热区独立小窗跟随场景，断开前一并收掉。
-    [self removeEdgeHotspot];
+    // v1.3.18.12: 呼出热区退役，无计时/热区窗需要随场景断开收掉。
     [self invalidatePendingLaunch];
     [self cancelAppearanceCheck];
     if(@available(iOS 17.0,*)) {
