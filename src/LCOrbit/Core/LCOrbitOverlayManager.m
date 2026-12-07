@@ -13,10 +13,26 @@
 @interface LCOrbitPassThroughWindow : UIWindow @end
 @implementation LCOrbitPassThroughWindow
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    if(!event || event.type==UIEventTypeTouches) {
+    // 1.3.18.11: 通知与探针都只认真实触摸事件——程序化探针（热区心跳用
+    // event:nil 问 hitTest）不得伪造"屏幕被摸"，否则待机逻辑全被搅乱。
+    BOOL touches=event && event.type==UIEventTypeTouches;
+    if(touches)
         [NSNotificationCenter.defaultCenter postNotificationName:@"LCOrbitScreenTouchedNotification" object:nil];
-    }
     UIView *target=[super hitTest:point withEvent:event];
+    // 1.3.18.11 诊断（节流 1 秒）：overlay 窗被 UIKit 问询+认领记录。guest
+    // 死区里点边缘若整段没有 ov-hit = 连 overlay 窗都不被问（投递层问题）；
+    // 点热区时应看到 claim UIView（热区条）→ edge-hotspot。
+    if(touches) {
+        static CFAbsoluteTime sLastProbeAt=0;
+        CFAbsoluteTime now=CFAbsoluteTimeGetCurrent();
+        if(now-sLastProbeAt>=1.0) {
+            sLastProbeAt=now;
+            [LCOrbitLog appendEvent:@"orb-reveal"
+                details:[NSString stringWithFormat:@"ov-hit %.0f,%.0f -> %@",
+                    point.x,point.y,target?NSStringFromClass(target.class):@"nil"]
+                kind:@"runtime"];
+        }
+    }
     return target==self || target==self.rootViewController.view?nil:target;
 }
 @end

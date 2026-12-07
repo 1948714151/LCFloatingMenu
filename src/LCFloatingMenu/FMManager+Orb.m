@@ -3,30 +3,15 @@
 #import "FMInternal.h"
 
 // ---------------------------------------------------------------------------
-// 1.3.18.8: 边缘热区独立小窗。LC 单进程多任务（per-app-viewport-v6）下 guest
-// 的布局风暴反复改写 overlay 窗的根视图与模块层，1.3.18.7 以前热区是 overlay
-// 层的子视图，跟着层挨挤：重装间隙里层可能仍是竖屏旧尺寸，热区被层边界裁
-// 掉，触摸永远到不了（日志里几十次边缘点/拉无事件就是这么来的）。独立小窗
-// 不参与 overlay 层布局，frame 直接取场景宿主窗——只要它在屏幕上热区就一定
-// 可点。窗口只认自己身上的手势视图，其余区域全部穿透回下层窗口；触摸通知
-// 仍由下层的 overlay 窗（LCOrbitScreenTouchedNotification）照常发出。
-@interface FMEdgeHotspotWindow : UIWindow @end
-@implementation FMEdgeHotspotWindow
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    // 1.3.18.10 诊断：guest 死区里的决定性证据——UIKit 到底有没有来问这个窗。
-    // 节流 0.5 秒。有问有答却没呼出 = 触摸在递送层被截走；整段没日志 = 窗口
-    // 压根不在命中列表里（未注册/被隐藏/别的 scene 的窗压住）。
-    UIView *target=[super hitTest:point withEvent:event];
-    static CFTimeInterval sLastProbeAt=0;
-    CFTimeInterval now=CACurrentMediaTime();
-    if(event && event.type==UIEventTypeTouches && now-sLastProbeAt>=0.5) {
-        sLastProbeAt=now;
-        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hot-probe %.0f,%.0f -> %@",
-            point.x,point.y,target?NSStringFromClass(target.class):@"nil"]);
-    }
-    return target==self||target==self.rootViewController.view?nil:target;
-}
-@end
+// 1.3.18.11: 热区回归 overlay 窗内。1.3.18.8-10 的独立小窗路线被 1.3.18.10
+// 日志+用户实测双重证伪：beat 心跳显示热区窗一切正常（注册/可见/层级/frame/
+// 自探针认领/单场景/无更高窗），但 guest 里 UIKit 连 hitTest 都不来问它（零
+// hot-probe），而同一场景 75 层的 overlay 窗照常收触摸；用户关闭「横屏自动
+// 隐藏」后把手常驻（就挂在 overlay 窗里）一切可用——投递路径没有问题，问题
+// 出在独立窗这个载体在 guest 里不被问询。1.3.18.7 时代层内热区的死因（假旋
+// 转挤层裁掉热区）已被 1.3.18.8 的纠层机制根治（1.3.18.10 日志 overlay-layer
+// 恒等于窗口尺寸、零 squeeze）。热区条改回 overlay 层子视图：跟把手同窗，
+// 走已被实测可用的投递路径；形状沿用 1.3.18.9 的把手命中区算法。
 
 @implementation FMManager (Orb)
 
@@ -392,19 +377,20 @@
 }
 // The parked bead/handle leaves an invisible reveal hotspot. 1.3.18.4 root
 // causes (fake-rotation layer sync, full-edge strip, inward pan) and the
-// 1.3.18.6 double toggle gate still apply. 1.3.18.8 moved the strip into its
-// own UIWindow so guest layout churn cannot shrink or clip it. 1.3.18.9:
-// ⑥ the hotspot follows the HANDLE's shape and parked position instead of
-//    covering the whole edge — edge-mounted app sidebars are no longer shadowed;
-// ⑦ dynamic level: guest apps bring their own UIWindows (brightness/menu
-//    overlays) that shadowed the fixed level 76 — the window now sits one
-//    level above the highest non-plugin window (floor: overlay+1, cap:
-//    alert-1), and the whole scene window stack is logged on change.
+// 1.3.18.6 double toggle gate still apply. 1.3.18.11: the strip is a plain
+// subview of the overlay LAYER again — the same window that hosts the visible
+// handle. The independent-window carrier (1.3.18.8-10) is dead in guests:
+// the 1.3.18.10 log shows it fully registered/visible/topmost yet never
+// consulted for hit-testing, while the handle in the overlay window always
+// received touches (user proof: with auto-hide off everything works). The
+// clipping that once pushed us to a window is fixed by the layer sync since
+// 1.3.18.8 (log: overlay layer always equals window size, zero squeeze).
+// Shape: the handle's own hit area (1.3.18.9), same-window delivery.
 - (void)installEdgeHotspot {
     if(!self.window || !self.overlayView) return;
     if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
-    // 设置页在上时绝不装：热区窗比 overlay 高一级，会压住内嵌设置页的边缘。
-    // 关页路径（closePresentedSettings/closeSettings→draw）会重新装上。
+    // 设置页在上时绝不装：热区条在层内会压住内嵌设置页的边缘。关页路径
+    // （closePresentedSettings/closeSettings→draw）会重新装上。
     if(self.settingsScreen || self.settingsWindow) { [self removeEdgeHotspot]; return; }
     [self syncOverlayLayerToWindow];
     CGRect windowBounds=self.window.bounds;
@@ -413,7 +399,7 @@
     // 热区跟把手同形同位（v1.3.18.9）：侧滑轮盘=把手的命中区（60 宽 × 可视
     // 高+24，与 drawEdgeHandle 同一算法，改把手命中区时两边要同步改），摆在
     // 把手的停靠点上，呼出的把手正好出现在手指下面；微珠=珠子位置四周放宽
-    // 14 点方便点中。
+    // 14 点方便点中。坐标系=overlay 层（纠层后层尺寸恒等于窗口尺寸）。
     CGRect frame;
     if(handleMode) {
         FMHandleMetrics hm=FMHandleMetricsFor(
@@ -428,31 +414,10 @@
     } else {
         frame=CGRectInset([self orbFrame],-14,-14);
     }
-    frame=CGRectIntersection(frame,windowBounds);
-    // 参考宿主窗（仅诊断用）：与 overlay 窗尺寸发散时单独记一条（1.3.18.8 的
-    // 挤层诊断保留）。1.3.18.10 起热区窗的几何改跟 scene.coordinateSpace.bounds
-    // ——和 overlay 窗同一个来源（LCOrbitOverlayManager.updateFrame 就是拿它摆
-    // 窗的，guest 假旋转里永远正确）；不再抄主窗 frame。1.3.18.9 日志实锤：
-    // guest 里主窗会翻成竖屏 (0,-502,430x932)，抄它的窗整窗落屏幕外，条带
-    // (872,155) 被裁掉。
+    frame=CGRectIntersection(frame,self.overlayView.bounds);
+    // 窗口栈诊断保留（签名变化才记）：guest 里还有谁、guest-top 多少，排查
+    // 高层窗遮挡时一眼见底。
     UIWindowScene *scene=self.window.windowScene;
-    UIWindow *refWindow=nil;
-    if(scene) for(UIWindow *candidate in scene.windows)
-        if(candidate.windowLevel==UIWindowLevelNormal && !candidate.hidden &&
-           candidate.rootViewController.view) { refWindow=candidate; break; }
-    CGRect refBounds=refWindow?refWindow.bounds:windowBounds;
-    if(!CGRectEqualToRect(refBounds,windowBounds))
-        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-ref-diverge ref %.0fx%.0f overlay %.0fx%.0f",
-            CGRectGetWidth(refBounds),CGRectGetHeight(refBounds),
-            CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds)]);
-    CGRect sceneBounds=scene?scene.coordinateSpace.bounds:windowBounds;
-    if(!isfinite(sceneBounds.size.width) || !isfinite(sceneBounds.size.height) ||
-       sceneBounds.size.width<=0 || sceneBounds.size.height<=0) sceneBounds=windowBounds;
-    // 动态层高（v1.3.18.9）：guest 里宿主 app 会自带 UIWindow 浮窗（番茄的
-    // 亮度/菜单类），固定 76 层被它们压住——LC 主界面没有这些窗，所以呼出
-    // 只在主界面成功。扫场景可见窗取本插件之外的最高层 +1：下限 overlay+1，
-    // 封顶系统警告级-1。窗口栈同时记进日志（签名变化才记），仍有漏网的窗
-    // 时日志直接暴露它是谁。
     NSInteger guestTop=UIWindowLevelNormal;
     NSMutableString *stack=[NSMutableString stringWithString:@"["];
     if(scene) for(UIWindow *w in scene.windows) {
@@ -466,34 +431,22 @@
             w.isKeyWindow?@"K":@"",ours?@"*":@""];
     }
     [stack appendString:@"]"];
-    NSInteger want=MAX(guestTop+1,(NSInteger)(self.window.windowLevel+1));
-    want=MIN(want,(NSInteger)UIWindowLevelAlert-1);
     static NSString *sLastWinStack=nil;
     if(![stack isEqualToString:sLastWinStack]) {
         sLastWinStack=[stack copy];
-        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-win-stack guest-top %ld want %ld %@",
-            (long)guestTop,(long)want,stack]);
+        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-win-stack guest-top %ld %@",
+            (long)guestTop,stack]);
     }
-    // 跨场景才整个重建；同一场景只同步几何与层级（1.3.18.10 起每次 install
-    // 都把窗 frame 拉回 sceneBounds 并重断言可见，防止外界藏窗/翻帧后永久装死）。
-    if(_edgeHotspotWin && _edgeHotspotWin.windowScene!=scene)
+    // 换了层（场景切换后 mountModule 给的是新视图）就整体重挂；同一层只更新
+    // frame 并顶到最前，防止后续模块视图把它压在下面。
+    if(_edgeHotspot && _edgeHotspot.superview!=self.overlayView)
         [self removeEdgeHotspot];
-    if(!_edgeHotspotWin) {
-        FMEdgeHotspotWindow *win=scene?[[FMEdgeHotspotWindow alloc] initWithWindowScene:scene]:[FMEdgeHotspotWindow new];
-        // 1.3.18.10: 补 rootViewController——overlay 窗（LCOrbitPassThroughWindow）
-        // 有，全场景可收触摸；热区窗没有，是两者唯一的结构差异。补齐同构，
-        // hitTest 里 rootViewController.view 的穿透分支顺带生效。
-        win.rootViewController=[UIViewController new];
-        win.frame=sceneBounds;
-        win.windowLevel=want;
-        win.backgroundColor=UIColor.clearColor;
-        win.userInteractionEnabled=YES;
-        win.hidden=NO;
+    if(!_edgeHotspot) {
         UIView *hot=[[UIView alloc] initWithFrame:frame];
         // Completely invisible: a parked bead leaves nothing on screen. The
         // handle-shaped region is still there to be tapped, so one touch brings
         // the bead back. No autoresizing: the frame is recomputed on every
-        // install and the window rebuilds on size changes.
+        // install (draw parks → install on every layout pass).
         hot.backgroundColor=UIColor.clearColor;
         hot.accessibilityLabel=@"呼出微珠";
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
@@ -503,27 +456,20 @@
         UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
             action:@selector(edgeHotspotPan:)];
         [hot addGestureRecognizer:pan];
-        [win addSubview:hot];
-        _edgeHotspotWin=win;
+        [self.overlayView addSubview:hot];
+        [self.overlayView bringSubviewToFront:hot];
         _edgeHotspot=hot;
     } else {
-        if(_edgeHotspotWin.windowLevel!=want) _edgeHotspotWin.windowLevel=want;
-        if(!CGRectEqualToRect(_edgeHotspotWin.frame,sceneBounds)) _edgeHotspotWin.frame=sceneBounds;
-        // 1.3.18.10: 三重重断言——LC 挂 guest 或别的宿主代码若把窗藏了/关了
-        // 交互，下一次 install 直接拉回来，不再靠重建。
-        _edgeHotspotWin.userInteractionEnabled=YES;
-        _edgeHotspotWin.hidden=NO;
         _edgeHotspot.frame=frame;
+        [self.overlayView bringSubviewToFront:_edgeHotspot];
     }
     [self edgeHotspotBeatStart];
-    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ screen %.0fx%.0f ref %.0fx%.0f scene %.0f,%.0f %.0fx%.0f overlay-layer %.0fx%.0f strip %.0f,%.0f %.0fx%.0f win-level %.0f",
+    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ layer %.0fx%.0f win %.0fx%.0f strip %.0f,%.0f %.0fx%.0f in-layer %d",
         left?@"left":@"right",
-        CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
-        CGRectGetWidth(refBounds),CGRectGetHeight(refBounds),
-        sceneBounds.origin.x,sceneBounds.origin.y,CGRectGetWidth(sceneBounds),CGRectGetHeight(sceneBounds),
         CGRectGetWidth(self.overlayView.bounds),CGRectGetHeight(self.overlayView.bounds),
+        CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
         frame.origin.x,frame.origin.y,CGRectGetWidth(frame),CGRectGetHeight(frame),
-        _edgeHotspotWin.windowLevel]);
+        CGRectContainsRect(self.overlayView.bounds,frame)]);
 }
 // 侧拉呼出：拖动方向水平占优且朝屏幕内超过 14 点即触发（斜着拉也认）。
 - (void)edgeHotspotPan:(UIPanGestureRecognizer *)g {
@@ -536,9 +482,6 @@
 - (void)removeEdgeHotspot {
     [_edgeHotspot removeFromSuperview];
     _edgeHotspot=nil;
-    // 独立小窗整个收掉：hidden 窗不参与 hitTest，置 nil 让它彻底离开场景。
-    _edgeHotspotWin.hidden=YES;
-    _edgeHotspotWin=nil;
     [self edgeHotspotBeatStop];
 }
 // 1.3.18.4: LC 的强制横屏是「假旋转」——窗口 frame 被直接改成横屏尺寸，但
@@ -613,46 +556,32 @@
     [_edgeHotspotBeatTimer invalidate];_edgeHotspotBeatTimer=nil;
 }
 - (void)edgeHotspotBeat {
-    if(!_edgeHotspotWin || !_edgeHotspot) { [self edgeHotspotBeatStop]; return; }
-    UIWindowScene *scene=self.window.windowScene;
-    BOOL reg=scene && [scene.windows containsObject:_edgeHotspotWin];
+    if(!_edgeHotspot || !_edgeHotspot.superview) { [self edgeHotspotBeatStop]; return; }
+    UIView *layer=_edgeHotspot.superview;
+    UIWindow *win=layer.window;
     CGPoint stripMid=CGPointMake(CGRectGetMidX(_edgeHotspot.frame),CGRectGetMidY(_edgeHotspot.frame));
-    // 无事件探针：窗口自己的命中树在条带中心认不认领。
-    UIView *claimed=[_edgeHotspotWin hitTest:stripMid withEvent:nil];
+    // 无事件探针：整窗命中树在条带中心认不认领（应认领热区条 UIView）。
+    // hitTest 通知/日志只对真实触摸事件发（见 LCOrbitPassThroughWindow），
+    // 这里的程序化探针不会伪造"屏幕被摸"。
+    UIView *claimed=win?[win hitTest:stripMid withEvent:nil]:nil;
     static NSUInteger sBeat=0;
     sBeat++;
     static NSString *sLastBeat=nil;
-    // 跨 scene 扫描：全部场景的可见窗，找本热区窗之外的最高层。
-    NSInteger topForeign=NSIntegerMin; NSString *topCls=nil;
-    NSUInteger totalWins=0,sceneCount=0;
-    NSMutableString *foreignDump=[NSMutableString string];
-    for(UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
-        if(![sc isKindOfClass:UIWindowScene.class]) continue;
-        sceneCount++;
-        for(UIWindow *w in ((UIWindowScene *)sc).windows) {
-            totalWins++;
-            if(w.hidden || w==_edgeHotspotWin) continue;
-            if(w.windowLevel>topForeign) { topForeign=w.windowLevel; topCls=NSStringFromClass(w.class); }
-            if(sBeat%6==1)
-                [foreignDump appendFormat:@"%@(%.0f|%.0f,%.0f %.0fx%.0f) ",
-                    NSStringFromClass(w.class),w.windowLevel,
-                    w.frame.origin.x,w.frame.origin.y,w.frame.size.width,w.frame.size.height];
-        }
-    }
-    NSString *sig=[NSString stringWithFormat:@"reg %d hid %d lvl %.0f win %.0f,%.0f %.0fx%.0f strip-mid %.0f,%.0f claim %@ top-foreign %ld %@ scenes %lu wins %lu",
-        reg,_edgeHotspotWin.hidden,_edgeHotspotWin.windowLevel,
-        _edgeHotspotWin.frame.origin.x,_edgeHotspotWin.frame.origin.y,
-        _edgeHotspotWin.frame.size.width,_edgeHotspotWin.frame.size.height,
-        stripMid.x,stripMid.y,claimed?NSStringFromClass(claimed.class):@"nil",
-        (long)topForeign,topCls?topCls:@"-",(unsigned long)sceneCount,(unsigned long)totalWins];
+    // 层尺寸 vs 窗尺寸：1.3.18.7 时代层内热区的死因就是层被假旋转挤歪——
+    // 纠层机制若再失效，这里第一个报警（squeeze 1）。
+    BOOL squeeze=win && !CGRectEqualToRect(layer.bounds,win.bounds);
+    NSString *sig=[NSString stringWithFormat:@"hid %d layer %.0fx%.0f win %.0fx%.0f squeeze %d strip %.0f,%.0f %.0fx%.0f in-layer %d claim %@",
+        win?(int)win.hidden:-1,
+        CGRectGetWidth(layer.bounds),CGRectGetHeight(layer.bounds),
+        win?CGRectGetWidth(win.bounds):0,win?CGRectGetHeight(win.bounds):0,
+        squeeze,
+        _edgeHotspot.frame.origin.x,_edgeHotspot.frame.origin.y,
+        CGRectGetWidth(_edgeHotspot.frame),CGRectGetHeight(_edgeHotspot.frame),
+        CGRectContainsRect(layer.bounds,_edgeHotspot.frame),
+        claimed?NSStringFromClass(claimed.class):@"nil"];
     if(![sig isEqualToString:sLastBeat] || sBeat%6==1) {
         sLastBeat=sig;
-        NSString *line;
-        if(foreignDump.length)
-            line=[NSString stringWithFormat:@"hotspot-beat %@ foreign %@",sig,foreignDump];
-        else
-            line=[NSString stringWithFormat:@"hotspot-beat %@",sig];
-        FMLog(@"orb-reveal",line);
+        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-beat %@",sig]);
     }
 }
 - (UIView *)orbPreviewWithFrame:(CGRect)frame left:(BOOL)left {

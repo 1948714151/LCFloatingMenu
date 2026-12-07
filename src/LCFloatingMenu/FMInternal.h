@@ -225,10 +225,9 @@ extern const CGFloat FMEdgeHandleHitHeight;
     NSUInteger _wheelPreviewGeneration;
     NSTimeInterval _suppressToggleAt;
     BOOL _orbPokedInLandscape;
-    // 1.3.18.8: 热区从 overlay 层子视图升级为独立小窗（FMEdgeHotspotWindow）。
-    // _edgeHotspot 是窗里那条 36pt 热区条，_edgeHotspotWin 是承载它的 UIWindow。
+    // 1.3.18.11: 热区回归 overlay 层内（独立窗路线退役——1.3.18.10 实测 guest
+    // 里独立窗不被 UIKit 问询）。_edgeHotspot 是 overlayView 里的把手形热区条。
     UIView *_edgeHotspot;
-    UIWindow *_edgeHotspotWin;
     // 1.3.18.10: 热区心跳（2 秒一次，诊断 guest 里窗口状态漂移）。
     NSTimer *_edgeHotspotBeatTimer;
     BOOL _isPanning;

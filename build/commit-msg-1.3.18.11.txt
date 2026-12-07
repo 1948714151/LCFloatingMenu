@@ -1,0 +1,29 @@
+1.3.18.11 edge hotspot returns to the overlay layer; independent-window carrier retired
+
+Decisive evidence killed the independent FMEdgeHotspotWindow route:
+1) User proof: with landscape auto-hide OFF the handle (hosted in the
+   overlay window) stays visible and everything works in guests - the
+   touch delivery path is fine.
+2) 1.3.18.10 log: the hotspot window beat was all green (registered,
+   visible, level 76, correct frame, self-probe claims itself, single
+   scene, no higher window) yet guests produced ZERO hot-probe hits -
+   UIKit never consults that independent window for hit-testing, while
+   the level-75 overlay window in the same session received touches
+   normally.
+
+Fix: the hotspot strip is a plain subview of the overlay layer again -
+same window and layer as the visible handle, brought to front on every
+install. Delivery now goes through the exact path proven working by the
+user. Shape unchanged (handle hit area in wheel mode, bead frame inset
+-14 in bead mode; never the whole edge). Tap = tap-wake, drag = reveal,
+auto-rehide sub-toggle untouched. FMEdgeHotspotWindow class deleted;
+_edgeHotspotWin ivar removed.
+
+Diagnostics: new ov-hit probe in LCOrbitPassThroughWindow.hitTest (1s
+throttle) logs consultation + claim so a dead guest tap is decidable in
+one export; notification and probe now fire only for real touch events
+so programmatic hit-tests cannot fake "screen touched". hotspot-beat now
+reports layer-vs-window squeeze (the old in-layer killer), strip frame
+and whole-window claim at strip center. Window-stack dump kept.
+
+Version 1.3.18.11
