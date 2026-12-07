@@ -239,7 +239,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
         [self add:[self valueRow:manager title:@"停手多久淡化" key:FMHandleKey(win,@"edgeHandleFadeDelay") min:1 max:10 def:FMHandleFloat(win,@"edgeHandleFadeDelay",3) tag:59
                             format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 秒",v];}]
             to:rows group:FMWheelGroupFade];
-        [self add:[self valueRow:manager title:@"淡化后的透明度" key:FMHandleKey(win,@"edgeHandleFadedAlpha") min:0 max:1 def:FMHandleFloat(win,@"edgeHandleFadedAlpha",.30) tag:60
+        [self add:[self valueRow:manager title:@"淡化后的透明度" key:FMHandleKey(win,@"edgeHandleFadedAlpha") min:0 max:1 def:FMHandleFloat(win,@"edgeHandleFadedAlpha",.20) tag:60
                             format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f%%",v*100];}]
             to:rows group:FMWheelGroupFade];
     }

@@ -73,8 +73,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     body.layer.shadowRadius=6;
     body.layer.shadowOffset=CGSizeMake(0,1);
     [hit addSubview:body];
-    // 边缘光垫底（微珠同款）。
-    FMAddOrbBackdrop(body,left);
+    // v1.3.18.13: 白色边缘光垫底退役——把手视觉收敛为「液态玻璃底子 + 主题色」，
+    // 白色装饰（表面高光/黑白描边/白色边缘光）全部清掉；微珠不受影响。
     // 缺口轮廓：基础路径贴右墙（参数 left=0/top=0，框架=自身尺寸），贴左墙时水平镜像。
     UIBezierPath *outline=FMNotchFamilyPath(FMHandleNotchParams(m,1,0,0));
     if(left) [outline applyTransform:CGAffineTransformMake(-1,0,0,1,size.width,0)];
@@ -93,24 +93,15 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     rim.frame=body.bounds;
     rim.path=outline.CGPath;
     rim.fillColor=UIColor.clearColor.CGColor;
-    rim.strokeColor=[(FMMenuDark()?UIColor.blackColor:UIColor.whiteColor) colorWithAlphaComponent:
-                     (FMMenuDark()?.42:.32)].CGColor;
+    // v1.3.18.13: 描边改主题色（原深色模式白/浅色模式黑），玻璃质感保留。
+    rim.strokeColor=[FMAccent() colorWithAlphaComponent:(FMMenuDark()?.42:.32)].CGColor;
     rim.lineWidth=.7;
     [glass.layer addSublayer:rim];
-    // 表面高光（白）+ 胶囊主体（主题色）：胶囊浓度 = 透明度滑杆，玻璃质感保留。
-    CAGradientLayer *surface=[CAGradientLayer layer];
-    surface.frame=glass.bounds;
-    surface.colors=@[(id)[UIColor.whiteColor colorWithAlphaComponent:.08*alpha].CGColor,
-                     (id)[UIColor.whiteColor colorWithAlphaComponent:.02*alpha].CGColor,
-                     (id)[UIColor.whiteColor colorWithAlphaComponent:.10*alpha].CGColor];
-    surface.locations=@[@0,@.48,@1];
-    surface.startPoint=CGPointMake(0,0);surface.endPoint=CGPointMake(1,1);
-    [glass.layer addSublayer:surface];
     CAGradientLayer *capsule=[CAGradientLayer layer];
     capsule.frame=CGRectMake(0,(body.bounds.size.height-size.height)*.5,
                              m.reach,size.height);
-    // v1.3.18.12: 胶囊主体改主题色——透明度滑杆=主题色浓度，100%（alpha=1）
-    // ≈ 纯主题色（0.90），越低越透出底下的玻璃；表面高光/描边保留玻璃感。
+    // v1.3.18.13: 视觉=液态玻璃 + 主题色胶囊；白高光已删。「把手透明度」=
+    // 胶囊主题色浓度，100%（alpha=1）≈ 纯主题色（0.90），越低越透出玻璃。
     UIColor *accent=FMAccent();
     capsule.colors=FMMenuDark()?@[(id)[accent colorWithAlphaComponent:.95*alpha].CGColor,
                                   (id)[accent colorWithAlphaComponent:.55*alpha].CGColor,
@@ -173,11 +164,10 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     body.layer.shadowRadius=6;
     body.layer.shadowOffset=CGSizeMake(0,1);
     [host addSubview:body];
+    // v1.3.18.13: 预览与真把手同画法——白色边缘光垫底退役。
     // 缺口轮廓：基础路径贴右墙（参数 left=0/top=0，框架=自身尺寸），贴左墙时水平镜像。
     UIBezierPath *outline=FMNotchFamilyPath(FMHandleNotchParams(m,scale,0,0));
     if(left) [outline applyTransform:CGAffineTransformMake(-1,0,0,1,w,0)];
-    // 边缘光垫底。
-    FMAddOrbBackdrop(body,left);
     // 玻璃 + 轮廓蒙版 + 描边（真实把手同款结构）。
     UIView *glass=[self glass:body.bounds radius:body.bounds.size.width*.5 strong:NO];
     glass.tag=9402;
@@ -193,19 +183,10 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     rim.frame=body.bounds;
     rim.path=outline.CGPath;
     rim.fillColor=UIColor.clearColor.CGColor;
-    rim.strokeColor=[(FMMenuDark()?UIColor.blackColor:UIColor.whiteColor) colorWithAlphaComponent:
-                     (FMMenuDark()?.42:.32)].CGColor;
+    // v1.3.18.13: 描边改主题色（与真把手同步）。
+    rim.strokeColor=[FMAccent() colorWithAlphaComponent:(FMMenuDark()?.42:.32)].CGColor;
     rim.lineWidth=.7;
     [glass.layer addSublayer:rim];
-    // 表面高光（白）+ 胶囊主体（主题色，浓度 = 透明度滑杆值）。
-    CAGradientLayer *surface=[CAGradientLayer layer];
-    surface.frame=glass.bounds;
-    surface.colors=@[(id)[UIColor.whiteColor colorWithAlphaComponent:.08*a].CGColor,
-                     (id)[UIColor.whiteColor colorWithAlphaComponent:.02*a].CGColor,
-                     (id)[UIColor.whiteColor colorWithAlphaComponent:.10*a].CGColor];
-    surface.locations=@[@0,@.48,@1];
-    surface.startPoint=CGPointMake(0,0);surface.endPoint=CGPointMake(1,1);
-    [glass.layer addSublayer:surface];
     CAGradientLayer *capsule=[CAGradientLayer layer];
     capsule.frame=CGRectMake(0,0,m.reach*scale,body.bounds.size.height);
     // 与真把手同画法（edgeHandleBuildVisualInView）：主题色胶囊，100% ≈ 纯主题色。
@@ -442,7 +423,9 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     _edgeHandleFaded=YES;
     // v1.3.6: 淡化透明度上限放全（0-100%，原 0-60）；下限仍保 3%——低于 1%
     // 系统会把视图从命中测试里剔除，把手就点不到了。
-    CGFloat faded=MAX(.03,Clamp(FMHandleFloat(self.window,@"edgeHandleFadedAlpha",.3),0,1));
+    // v1.3.18.13: 默认 20%（原 30%）——玻璃材质中间透明度残留感强，20% 起就
+    // 能看出淡化；下限仍保 3%，低于 1% 系统会把视图从命中测试里剔除。
+    CGFloat faded=MAX(.03,Clamp(FMHandleFloat(self.window,@"edgeHandleFadedAlpha",.2),0,1));
     UIView *handle=_edgeHandleHandle;
     [UIView animateWithDuration:.45 delay:0
                         options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionAllowUserInteraction
