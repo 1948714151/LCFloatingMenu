@@ -217,7 +217,10 @@
     NSUInteger _wheelPreviewGeneration;
     NSTimeInterval _suppressToggleAt;
     BOOL _orbPokedInLandscape;
+    // 1.3.18.8: 热区从 overlay 层子视图升级为独立小窗（FMEdgeHotspotWindow）。
+    // _edgeHotspot 是窗里那条 36pt 热区条，_edgeHotspotWin 是承载它的 UIWindow。
     UIView *_edgeHotspot;
+    UIWindow *_edgeHotspotWin;
     BOOL _isPanning;
     NSDictionary *_panPreferences;
     __weak UIButton *_panOrb;

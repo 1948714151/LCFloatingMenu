@@ -1,4 +1,5 @@
 #import "LCOrbitOverlayManager.h"
+#import "LCOrbitLog.h"
 #import <math.h>
 
 // Transparent regions must not steal interaction from the active Guest.
@@ -106,9 +107,17 @@
     // （热区/抽屉/把手）被竖屏层裁掉。FM 侧单次纠层会被后续系统布局打回
     // （层有自动伸缩、viewDidLayoutSubviews 会重设层 frame），只有把根视图
     // 本身同步成窗口尺寸才治本。竖屏时两者相等，无操作。
-    if(_window.rootViewController.view &&
-       !CGSizeEqualToSize(_window.rootViewController.view.bounds.size,frame.size))
-        _window.rootViewController.view.frame=CGRectMake(0,0,frame.size.width,frame.size.height);
+    // 1.3.18.8 诊断：根视图被系统布局压成非窗口尺寸时，先记一条再纠回。
+    // 每次纠回后视图与窗口一致，所以这条只在真的被重新挤歪时才会触发。
+    UIView *rootView=_window.rootViewController.view;
+    if(rootView && !CGSizeEqualToSize(rootView.bounds.size,frame.size)) {
+        [LCOrbitLog appendEvent:@"overlay-squeeze"
+            details:[NSString stringWithFormat:@"window %.0fx%.0f root-was %.0fx%.0f",
+                frame.size.width,frame.size.height,
+                rootView.bounds.size.width,rootView.bounds.size.height]
+            kind:@"runtime"];
+        rootView.frame=CGRectMake(0,0,frame.size.width,frame.size.height);
+    }
     CGRect bounds=_window.rootViewController.view.bounds;
     if(isfinite(bounds.size.width) && isfinite(bounds.size.height) && bounds.size.width>0 && bounds.size.height>0)
         for(UIView *layer in _modules.allValues) if(!CGRectEqualToRect(layer.frame,bounds)) layer.frame=bounds;

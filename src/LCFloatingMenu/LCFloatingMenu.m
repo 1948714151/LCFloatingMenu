@@ -173,6 +173,14 @@
     // Parked: the bead is off screen on purpose (landscape, or the manual
     // switch). A transparent strip on the edge brings it back on one tap.
     BOOL landscape=CGRectGetWidth(self.window.bounds)>CGRectGetHeight(self.window.bounds);
+    // 1.3.18.8 诊断：窗口方向类翻转只在变化时记一条（静态节流），日志里能
+    // 直接对出「翻转→重装热区」的时间线。
+    static BOOL sLastLandscape=NO,sLastValid=NO;
+    if(!sLastValid || sLastLandscape!=landscape) {
+        sLastLandscape=landscape; sLastValid=YES;
+        FMLog(@"orb-reveal",[NSString stringWithFormat:@"fm-window-flip %@ %.0fx%.0f",
+            landscape?@"land":@"port",CGRectGetWidth(self.window.bounds),CGRectGetHeight(self.window.bounds)]);
+    }
     if(!landscape) _orbPokedInLandscape=NO;
     BOOL parked=(!handleMode && BoolPref(@"orbHidden",NO)) ||
         (landscape && BoolPref(@"hideOrbLandscape",YES) && !_orbPokedInLandscape);
@@ -370,6 +378,8 @@
     [self endScrubAnimated:NO];
     [self cancelOrbFade];
     [self edgeHandleCancelFade];
+    // 1.3.18.8: 热区独立小窗跟随场景，断开前一并收掉。
+    [self removeEdgeHotspot];
     [self invalidatePendingLaunch];
     [self cancelAppearanceCheck];
     if(@available(iOS 17.0,*)) {

@@ -2,6 +2,22 @@
 // 纯搬家文件：方法体与 1.0.94 完全一致，实例变量和方法声明见 FMInternal.h。
 #import "FMInternal.h"
 
+// ---------------------------------------------------------------------------
+// 1.3.18.8: 边缘热区独立小窗。LC 单进程多任务（per-app-viewport-v6）下 guest
+// 的布局风暴反复改写 overlay 窗的根视图与模块层，1.3.18.7 以前热区是 overlay
+// 层的子视图，跟着层挨挤：重装间隙里层可能仍是竖屏旧尺寸，热区被层边界裁
+// 掉，触摸永远到不了（日志里几十次边缘点/拉无事件就是这么来的）。独立小窗
+// 不参与 overlay 层布局，frame 直接取场景宿主窗——只要它在屏幕上热区就一定
+// 可点。窗口只认自己身上的手势视图，其余区域全部穿透回下层窗口；触摸通知
+// 仍由下层的 overlay 窗（LCOrbitScreenTouchedNotification）照常发出。
+@interface FMEdgeHotspotWindow : UIWindow @end
+@implementation FMEdgeHotspotWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *target=[super hitTest:point withEvent:event];
+    return target==self||target==self.rootViewController.view?nil:target;
+}
+@end
+
 @implementation FMManager (Orb)
 
 - (CGFloat)orbWidth { return FMHandleFrameSize(FMOrbHandleMetrics(FMOrbHandleIsCapsule())).width; }
@@ -376,9 +392,15 @@
 // ④ Gated by BOTH toggles since 1.3.18.6: hideOrbLandscape (landscape hiding
 //    itself) AND its sub-toggle edgeRevealOnHide (reveal strip). Sub-toggle off
 //    = fully hidden in landscape, only rotating back to portrait restores.
+// ⑤ 1.3.18.8: the strip moved from the overlay layer into its own UIWindow
+//    (FMEdgeHotspotWindow) so guest layout churn can no longer shrink or clip
+//    it; the window frame follows the scene's Normal-level host window.
 - (void)installEdgeHotspot {
     if(!self.window || !self.overlayView) return;
     if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
+    // 设置页在上时绝不装：热区窗比 overlay 高一级，会压住内嵌设置页的边缘。
+    // 关页路径（closePresentedSettings/closeSettings→draw）会重新装上。
+    if(self.settingsScreen || self.settingsWindow) { [self removeEdgeHotspot]; return; }
     [self syncOverlayLayerToWindow];
     CGRect windowBounds=self.window.bounds;
     BOOL handleMode=[self switchGestureIndex]==2;
@@ -386,11 +408,38 @@
     CGFloat width=36;
     CGFloat x=left?0:CGRectGetWidth(windowBounds)-width;
     CGRect frame=CGRectMake(x,0,width,CGRectGetHeight(windowBounds));
-    if(!_edgeHotspot) {
+    // 参考宿主窗：与 LCOrbitTaskSwitcher.installBackdrop 同一判定（Normal 级、
+    // 可见、有根视图）。guest 内=装饰宿主窗，LC 主界面=LC 主窗；拿不到回落
+    // overlay 窗自身。参考窗与 overlay 窗尺寸发散时单独记一条（诊断挤层）。
+    UIWindowScene *scene=self.window.windowScene;
+    UIWindow *refWindow=nil;
+    if(scene) for(UIWindow *candidate in scene.windows)
+        if(candidate.windowLevel==UIWindowLevelNormal && !candidate.hidden &&
+           candidate.rootViewController.view) { refWindow=candidate; break; }
+    CGRect refBounds=refWindow?refWindow.bounds:windowBounds;
+    if(!CGRectEqualToRect(refBounds,windowBounds))
+        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-ref-diverge ref %.0fx%.0f overlay %.0fx%.0f",
+            CGRectGetWidth(refBounds),CGRectGetHeight(refBounds),
+            CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds)]);
+    // 跨场景或参考尺寸变了就整个重建；同一场景只更新热区条 frame（反复 draw
+    // 不再反复建窗）。
+    if(_edgeHotspotWin && (_edgeHotspotWin.windowScene!=scene ||
+       !CGSizeEqualToSize(_edgeHotspotWin.bounds.size,refBounds.size)))
+        [self removeEdgeHotspot];
+    if(!_edgeHotspotWin) {
+        FMEdgeHotspotWindow *win=scene?[[FMEdgeHotspotWindow alloc] initWithWindowScene:scene]:[FMEdgeHotspotWindow new];
+        UIWindow *frameSource=refWindow?:self.window;
+        win.frame=CGRectMake(CGRectGetMinX(frameSource.frame),CGRectGetMinY(frameSource.frame),
+            CGRectGetWidth(refBounds),CGRectGetHeight(refBounds));
+        win.windowLevel=self.window.windowLevel+1;
+        win.backgroundColor=UIColor.clearColor;
+        win.userInteractionEnabled=YES;
+        win.hidden=NO;
         UIView *hot=[[UIView alloc] initWithFrame:frame];
         // Completely invisible: a parked bead leaves nothing on screen. The strip
         // is still there to be tapped, so one touch on that edge brings the bead back.
         hot.backgroundColor=UIColor.clearColor;
+        hot.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         hot.accessibilityLabel=@"呼出微珠";
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
             action:@selector(revealOrbFromHotspot)];
@@ -399,14 +448,19 @@
         UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
             action:@selector(edgeHotspotPan:)];
         [hot addGestureRecognizer:pan];
-        [self.overlayView addSubview:hot];
+        [win addSubview:hot];
+        _edgeHotspotWin=win;
         _edgeHotspot=hot;
     } else {
         _edgeHotspot.frame=frame;
     }
-    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ screen %.0fx%.0f layer %.0fx%.0f",
-        left?@"left":@"right",CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
-        CGRectGetWidth(self.overlayView.bounds),CGRectGetHeight(self.overlayView.bounds)]);
+    FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ screen %.0fx%.0f ref %.0fx%.0f overlay-layer %.0fx%.0f strip %.0f,%.0f %.0fx%.0f win-level %.0f",
+        left?@"left":@"right",
+        CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds),
+        CGRectGetWidth(refBounds),CGRectGetHeight(refBounds),
+        CGRectGetWidth(self.overlayView.bounds),CGRectGetHeight(self.overlayView.bounds),
+        frame.origin.x,frame.origin.y,CGRectGetWidth(frame),CGRectGetHeight(frame),
+        _edgeHotspotWin.windowLevel]);
 }
 // 侧拉呼出：拖动方向水平占优且朝屏幕内超过 14 点即触发（斜着拉也认）。
 - (void)edgeHotspotPan:(UIPanGestureRecognizer *)g {
@@ -419,6 +473,9 @@
 - (void)removeEdgeHotspot {
     [_edgeHotspot removeFromSuperview];
     _edgeHotspot=nil;
+    // 独立小窗整个收掉：hidden 窗不参与 hitTest，置 nil 让它彻底离开场景。
+    _edgeHotspotWin.hidden=YES;
+    _edgeHotspotWin=nil;
 }
 // 1.3.18.4: LC 的强制横屏是「假旋转」——窗口 frame 被直接改成横屏尺寸，但
 // 悬浮层的根视图可能还保持竖屏 bounds（updateFrame 会把层摆回根视图尺寸）。
@@ -437,6 +494,9 @@
     if(BoolPref(@"orbHidden",NO)) SetPref(@"orbHidden",@NO);
     _orbPokedInLandscape=YES;
     [self removeEdgeHotspot];
+    // 呼出的微珠仍住在 overlay 层里；层若刚被挤歪，先纠回窗口尺寸再画，
+    // 否则珠子会出现在错误位置。
+    [self syncOverlayLayerToWindow];
     [self draw];
     FMHaptic(UIImpactFeedbackStyleLight,.4);
     FMLog(@"orb-reveal",@"edge-hotspot");

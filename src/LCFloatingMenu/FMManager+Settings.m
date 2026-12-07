@@ -46,6 +46,8 @@
         // The page covers the screen: park the bead and stop every press clock so a
         // finger resting where the bead used to be cannot keep buzzing on top of it.
         [self clearOrbPress];
+        // 1.3.18.8: 热区窗比 overlay 高一级，会压住内嵌设置页的边缘，打开时一并收掉。
+        [self removeEdgeHotspot];
         if(self.orb) {
             self.orb.hidden=YES;
             self.orb.userInteractionEnabled=NO;
@@ -80,6 +82,8 @@
     self.isOpen=NO;
     [self removePanel];
     [self.orb removeFromSuperview];self.orb=nil;
+    // 1.3.18.8: 独立热区窗不能压在设置窗（Normal+90 之下、overlay 之上）中间。
+    [self removeEdgeHotspot];
     self.previousKeyWindow=nil;
     for(UIWindow *candidate in scene.windows) {
         if(candidate.isKeyWindow && candidate!=self.window) {
