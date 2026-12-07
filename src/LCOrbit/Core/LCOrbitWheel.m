@@ -406,12 +406,16 @@ static const NSInteger kWheelRunDotTag = 9405;
     return path;
 }
 
-- (UIBezierPath *)tierArcPathAtRadius:(CGFloat)r {
-    CGFloat span = self.halfAngle * .55;
+// v1.3.18.20: 黄弧跟手。真机上弧段圆心角固定 45°（半角 22.5°），圆心对准手指
+// 角度，沿自己的轨道（最外圈＋homeGap，即设置里的「黄弧距离」）滑动；没过线不
+// 显示的规则不变。设置页预览（previewMode）画整条弧（铺满图标扇形），拖
+// 「黄弧距离」滑杆时一眼看清轨道远近。
+static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段的半角
+- (UIBezierPath *)homeArcPathAtRadius:(CGFloat)r centerAngle:(CGFloat)angle halfSpan:(CGFloat)halfSpan {
     UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:self.center
                                                          radius:r
-                                                     startAngle:self.baseAngle - span
-                                                       endAngle:self.baseAngle + span
+                                                     startAngle:angle - halfSpan
+                                                       endAngle:angle + halfSpan
                                                       clockwise:self.facingLeft];
     // v1.3: the desktop strip follows the same belly squash as the ring, so
     // the yellow arc keeps its distance from the icons on both axes.
@@ -421,6 +425,10 @@ static const NSInteger kWheelRunDotTag = 9405;
         [path applyTransform:squash];
     }
     return path;
+}
+- (UIBezierPath *)tierArcPathAtRadius:(CGFloat)r {
+    // 静态路径给整条弧（初建/预览用）；真机过线后由 updatePoint 换成跟手弧段。
+    return [self homeArcPathAtRadius:r centerAngle:self.baseAngle halfSpan:self.halfAngle];
 }
 
 - (void)teardown {
@@ -714,6 +722,16 @@ static const NSInteger kWheelRunDotTag = 9405;
         self.tier = tier;
         [self reflectTier];
         [self fireTierHaptic:tier];
+    }
+    // v1.3.18.20: 过线后黄弧跟手——45° 弧段圆心对准手指角度，沿轨道滑动。
+    // 角度用压扁前的 dx/dy（与选图标同一空间），路径照旧套鼓度压扁变换。
+    if(!self.previewMode && tier >= 1) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.homeArcLayer.path = [self homeArcPathAtRadius:[self outermostRadius] + self.homeGap
+                                              centerAngle:atan2(dy, dx)
+                                                 halfSpan:kHomeArcHalfSpan].CGPath;
+        [CATransaction commit];
     }
 
     NSInteger index = -1;
