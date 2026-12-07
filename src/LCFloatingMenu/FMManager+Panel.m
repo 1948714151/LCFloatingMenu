@@ -502,6 +502,15 @@
     // Split-view transitions may temporarily leave no room for a valid panel.
     if(!isfinite(available) || available<96 || bounds.size.width<90) return;
     BOOL small=[self.page isEqualToString:@"apps"];
+    // v1.3.18.17: 横屏抽屉上下预算对称——safeTop(38)≠safeBottom(60) 时，满高
+    // 抽屉无论怎么摆都残留 22pt 不对称，.16 的整屏居中会被防压兜底打回
+    // 38/60（用户实测"跟上个截图一样"）。横屏直接按上下各留 safeBottom 计算
+    // 可用高度，配合整屏居中，任何抽屉高度都严格上下对称；capped 兜底在
+    // 该预算下恒不触发（数学上 capped-center=(height-visualH)/2-safeBottom>=0）。
+    if(small && bounds.size.width>bounds.size.height) {
+        available=bounds.size.height-2*safeBottom;
+        if(!isfinite(available) || available<96) return;
+    }
     BOOL compact=BoolPref(@"compactMode",NO);
     CGFloat shoulder=FMMenuStyleValue(@"menuExtension")*(compact?22./28:1);
     // Compact drawer is 76pt before scaling; only the icon column scrolls.

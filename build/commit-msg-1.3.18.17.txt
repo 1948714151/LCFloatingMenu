@@ -1,0 +1,7 @@
+1.3.18.17: 横屏抽屉对称预算——根因修复
+
+- buildPanel：横屏 small 分支 available 改为 height-2*safeBottom（上下各留
+  60pt），替换 height-safeTop-safeBottom（38/60 不对称预算）。
+  .16 整屏居中的 capped 兜底在该预算下恒不触发（capped-center>=0 恒成立），
+  满高抽屉不再被打回 38/60——这是 .16「看起来没变化」的根因。
+- 横屏 available 310<360 自动触发 tight 紧凑 footer；竖屏不受影响。
