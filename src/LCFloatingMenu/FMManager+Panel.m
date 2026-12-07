@@ -494,7 +494,10 @@
     CGFloat safeBottom=MAX(26,self.window.safeAreaInsets.bottom+10);
     BOOL hostUI=FMHostUI();
     // UIKit's home-indicator inset does not reserve LC's floating tab bar.
-    if(hostUI) safeBottom=MAX(safeBottom,100);
+    // v1.3.18.15: 预留分横竖屏——竖屏标签栏+home 条约 100pt；横屏标签栏实际
+    // 只占约 55pt，仍按 100 预留会把抽屉顶得偏上（顶部 38 vs 底部 100），
+    // 横屏按 60pt 预留。
+    if(hostUI) safeBottom=MAX(safeBottom,bounds.size.width>bounds.size.height?60:100);
     CGFloat available=bounds.size.height-safeTop-safeBottom;
     // Split-view transitions may temporarily leave no room for a valid panel.
     if(!isfinite(available) || available<96 || bounds.size.width<90) return;
