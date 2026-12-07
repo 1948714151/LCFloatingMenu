@@ -16,6 +16,12 @@
 //   - LCFloatingMenuModule.m：注册到 LCOrbit 的模块入口。
 #import "FMKit.h"
 
+// 把手命中区尺寸（点，含透明抓取边距）：把手本体和横屏呼出热区窗共用，
+// 两者必须同形同位（v1.3.18.9 起热区不再是整条竖边）。可视部分就是微珠
+// 本珠——同一套画法、同一个尺寸。
+extern const CGFloat FMEdgeHandleHitWidth;
+extern const CGFloat FMEdgeHandleHitHeight;
+
 // ---------------------------------------------------------------------------
 // 设置页控制器接口（原 LCFloatingMenu.m 内部声明）
 @interface FMSettingsRootController : UIViewController <UIDocumentPickerDelegate>

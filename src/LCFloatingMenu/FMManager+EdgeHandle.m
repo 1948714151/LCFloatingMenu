@@ -11,8 +11,9 @@
 
 // 热区（含透明抓取边距），点。可视部分就是微珠本珠——同一套画法、同一个
 // 尺寸（直接读微珠的样式设置，侧边栏里调成什么样把手就是什么样）。
-static const CGFloat kEdgeHandleHitWidth = 60.0;
-static const CGFloat kEdgeHandleHitHeight = 120.0;
+// v1.3.18.9: 定义挪到本文件，声明在 FMInternal.h——呼出热区窗同形同位共用。
+const CGFloat FMEdgeHandleHitWidth = 60.0;
+const CGFloat FMEdgeHandleHitHeight = 120.0;
 
 @implementation FMManager (EdgeHandle)
 
@@ -38,7 +39,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
     UIView *host=self.overlayView;
     BOOL left=[self edgeHandleLeft];
     CGFloat y=host.safeAreaInsets.top+17+[self edgeHandleAnchor]*[self edgeHandleUsableHeight];
-    CGFloat x=left?kEdgeHandleHitWidth*.5:host.bounds.size.width-kEdgeHandleHitWidth*.5;
+    CGFloat x=left?FMEdgeHandleHitWidth*.5:host.bounds.size.width-FMEdgeHandleHitWidth*.5;
     return CGPointMake(x,y);
 }
 
@@ -251,8 +252,8 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
                                           FMOrbStyleValue(@"orbSoftness"),
                                           FMOrbHandleIsCapsule(),
                                           FMOrbStyleValue(@"orbCapsuleCorner"));
-    CGFloat hitH=MAX(kEdgeHandleHitHeight,FMHandleFrameSize(hm).height+24);
-    FMEdgeHandleHitView *hit=[[FMEdgeHandleHitView alloc] initWithFrame:CGRectMake(0,0,kEdgeHandleHitWidth,hitH)];
+    CGFloat hitH=MAX(FMEdgeHandleHitHeight,FMHandleFrameSize(hm).height+24);
+    FMEdgeHandleHitView *hit=[[FMEdgeHandleHitView alloc] initWithFrame:CGRectMake(0,0,FMEdgeHandleHitWidth,hitH)];
     hit.center=[self edgeHandleCenter];
     hit.docksLeft=left;
     hit.backgroundColor=UIColor.clearColor;
@@ -340,7 +341,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
                 CGFloat y=Clamp(_edgeHandleStartCenter.y+t.y,
                                 half+host.safeAreaInsets.top,
                                 host.bounds.size.height-half-host.safeAreaInsets.bottom);
-                CGFloat x=Clamp(_edgeHandleStartCenter.x+t.x,kEdgeHandleHitWidth*.5,host.bounds.size.width-kEdgeHandleHitWidth*.5);
+                CGFloat x=Clamp(_edgeHandleStartCenter.x+t.x,FMEdgeHandleHitWidth*.5,host.bounds.size.width-FMEdgeHandleHitWidth*.5);
                 handle.center=CGPointMake(x,y);
                 BOOL nowLeft=x<host.bounds.size.width*.5;
                 if(nowLeft!=left) [self edgeHandleApplySide:nowLeft];
@@ -365,7 +366,7 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
                 SetPref(@"railLeft",@(nowLeft));
                 SetPref(@"railAnchor",@(anchor));
                 CGFloat y=host.safeAreaInsets.top+17+anchor*[self edgeHandleUsableHeight];
-                CGFloat x=nowLeft?kEdgeHandleHitWidth*.5:host.bounds.size.width-kEdgeHandleHitWidth*.5;
+                CGFloat x=nowLeft?FMEdgeHandleHitWidth*.5:host.bounds.size.width-FMEdgeHandleHitWidth*.5;
                 UIView *dragged=handle;
                 [UIView animateWithDuration:.26 delay:0 usingSpringWithDamping:.72 initialSpringVelocity:.3
                     options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
@@ -398,8 +399,16 @@ static const CGFloat kEdgeHandleHitHeight = 120.0;
 // 抽屉。正在拉转盘时的零星轻点忽略。
 - (void)edgeHandleTapped:(UITapGestureRecognizer *)g {
     if(_edgeHandleIntent!=0 || _wheelActive) return;
+    // v1.3.18.9: 淡化中的把手第一次轻点只唤醒显示，不进后台——和微珠的
+    // 「触摸只唤醒」一致；看得见之后再点才执行「轻点进后台」。
+    BOOL wasFaded=_edgeHandleFaded;
     [self edgeHandleCancelFade];
     [self edgeHandleWake];
+    if(wasFaded) {
+        FMLog(@"edge-wheel",@"tap-wake");
+        [self edgeHandleScheduleFade];
+        return;
+    }
     FMLog(@"edge-wheel",@"tap-menu");
     [self toggleMenu:NO];
     [self edgeHandleScheduleFade];

@@ -378,23 +378,16 @@
     self.orb=button;
     [self applyOrbUpdateIndicator];
 }
-// A parked bead leaves a 36-point transparent strip covering the FULL edge it
-// was docked to. 1.3.18.4 three root-cause fixes for the dead landscape reveal:
-// ① LC's forced landscape is a fake rotation (windows are frame-hacked, the
-//    overlay layer may still hold portrait bounds) — a hotspot laid out in
-//    window coordinates landed OUTSIDE the layer and could never be touched
-//    (the real reason every fix since 1.3.18.1 failed on device). The layer is
-//    now synced to the window size before the strip is placed.
-// ② The strip covers the whole edge height, so wherever the bead/handle was
-//    parked, any tap or pull on that edge hits it.
-// ③ The inward reveal uses a pan recognizer (horizontal-dominant, >=14pt
-//    inward) instead of a swipe — diagonal pulls count too.
-// ④ Gated by BOTH toggles since 1.3.18.6: hideOrbLandscape (landscape hiding
-//    itself) AND its sub-toggle edgeRevealOnHide (reveal strip). Sub-toggle off
-//    = fully hidden in landscape, only rotating back to portrait restores.
-// ⑤ 1.3.18.8: the strip moved from the overlay layer into its own UIWindow
-//    (FMEdgeHotspotWindow) so guest layout churn can no longer shrink or clip
-//    it; the window frame follows the scene's Normal-level host window.
+// The parked bead/handle leaves an invisible reveal hotspot. 1.3.18.4 root
+// causes (fake-rotation layer sync, full-edge strip, inward pan) and the
+// 1.3.18.6 double toggle gate still apply. 1.3.18.8 moved the strip into its
+// own UIWindow so guest layout churn cannot shrink or clip it. 1.3.18.9:
+// ⑥ the hotspot follows the HANDLE's shape and parked position instead of
+//    covering the whole edge — edge-mounted app sidebars are no longer shadowed;
+// ⑦ dynamic level: guest apps bring their own UIWindows (brightness/menu
+//    overlays) that shadowed the fixed level 76 — the window now sits one
+//    level above the highest non-plugin window (floor: overlay+1, cap:
+//    alert-1), and the whole scene window stack is logged on change.
 - (void)installEdgeHotspot {
     if(!self.window || !self.overlayView) return;
     if(!BoolPref(@"hideOrbLandscape",YES) || !BoolPref(@"edgeRevealOnHide",YES)) return;
@@ -405,9 +398,25 @@
     CGRect windowBounds=self.window.bounds;
     BOOL handleMode=[self switchGestureIndex]==2;
     BOOL left=handleMode?[self edgeHandleLeft]:BoolPref(@"onLeft",NO);
-    CGFloat width=36;
-    CGFloat x=left?0:CGRectGetWidth(windowBounds)-width;
-    CGRect frame=CGRectMake(x,0,width,CGRectGetHeight(windowBounds));
+    // 热区跟把手同形同位（v1.3.18.9）：侧滑轮盘=把手的命中区（60 宽 × 可视
+    // 高+24，与 drawEdgeHandle 同一算法，改把手命中区时两边要同步改），摆在
+    // 把手的停靠点上，呼出的把手正好出现在手指下面；微珠=珠子位置四周放宽
+    // 14 点方便点中。
+    CGRect frame;
+    if(handleMode) {
+        FMHandleMetrics hm=FMHandleMetricsFor(
+            Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+            Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
+            FMOrbStyleValue(@"orbSoftness"),FMOrbHandleIsCapsule(),
+            FMOrbStyleValue(@"orbCapsuleCorner"));
+        CGFloat hitH=MAX(FMEdgeHandleHitHeight,FMHandleFrameSize(hm).height+24);
+        CGPoint center=[self edgeHandleCenter];
+        frame=CGRectMake(center.x-FMEdgeHandleHitWidth*.5,center.y-hitH*.5,
+            FMEdgeHandleHitWidth,hitH);
+    } else {
+        frame=CGRectInset([self orbFrame],-14,-14);
+    }
+    frame=CGRectIntersection(frame,windowBounds);
     // 参考宿主窗：与 LCOrbitTaskSwitcher.installBackdrop 同一判定（Normal 级、
     // 可见、有根视图）。guest 内=装饰宿主窗，LC 主界面=LC 主窗；拿不到回落
     // overlay 窗自身。参考窗与 overlay 窗尺寸发散时单独记一条（诊断挤层）。
@@ -421,8 +430,34 @@
         FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-ref-diverge ref %.0fx%.0f overlay %.0fx%.0f",
             CGRectGetWidth(refBounds),CGRectGetHeight(refBounds),
             CGRectGetWidth(windowBounds),CGRectGetHeight(windowBounds)]);
-    // 跨场景或参考尺寸变了就整个重建；同一场景只更新热区条 frame（反复 draw
-    // 不再反复建窗）。
+    // 动态层高（v1.3.18.9）：guest 里宿主 app 会自带 UIWindow 浮窗（番茄的
+    // 亮度/菜单类），固定 76 层被它们压住——LC 主界面没有这些窗，所以呼出
+    // 只在主界面成功。扫场景可见窗取本插件之外的最高层 +1：下限 overlay+1，
+    // 封顶系统警告级-1。窗口栈同时记进日志（签名变化才记），仍有漏网的窗
+    // 时日志直接暴露它是谁。
+    NSInteger guestTop=UIWindowLevelNormal;
+    NSMutableString *stack=[NSMutableString stringWithString:@"["];
+    if(scene) for(UIWindow *w in scene.windows) {
+        if(w.hidden) continue;
+        NSString *cls=NSStringFromClass(w.class);
+        BOOL ours=[cls hasPrefix:@"LCOrbit"]||[cls hasPrefix:@"FM"];
+        if(!ours && w.windowLevel>guestTop) guestTop=w.windowLevel;
+        [stack appendFormat:@"%@%@(%.0f|%.0f,%.0f,%.0fx%.0f)%@%@ ",
+            stack.length>1?@"":@"",cls,w.windowLevel,
+            w.frame.origin.x,w.frame.origin.y,w.frame.size.width,w.frame.size.height,
+            w.isKeyWindow?@"K":@"",ours?@"*":@""];
+    }
+    [stack appendString:@"]"];
+    NSInteger want=MAX(guestTop+1,(NSInteger)(self.window.windowLevel+1));
+    want=MIN(want,(NSInteger)UIWindowLevelAlert-1);
+    static NSString *sLastWinStack=nil;
+    if(![stack isEqualToString:sLastWinStack]) {
+        sLastWinStack=[stack copy];
+        FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot-win-stack guest-top %ld want %ld %@",
+            (long)guestTop,(long)want,stack]);
+    }
+    // 跨场景或参考尺寸变了就整个重建；同一场景只更新热区 frame 与层级（反复
+    // draw 不再反复建窗）。
     if(_edgeHotspotWin && (_edgeHotspotWin.windowScene!=scene ||
        !CGSizeEqualToSize(_edgeHotspotWin.bounds.size,refBounds.size)))
         [self removeEdgeHotspot];
@@ -431,15 +466,16 @@
         UIWindow *frameSource=refWindow?:self.window;
         win.frame=CGRectMake(CGRectGetMinX(frameSource.frame),CGRectGetMinY(frameSource.frame),
             CGRectGetWidth(refBounds),CGRectGetHeight(refBounds));
-        win.windowLevel=self.window.windowLevel+1;
+        win.windowLevel=want;
         win.backgroundColor=UIColor.clearColor;
         win.userInteractionEnabled=YES;
         win.hidden=NO;
         UIView *hot=[[UIView alloc] initWithFrame:frame];
-        // Completely invisible: a parked bead leaves nothing on screen. The strip
-        // is still there to be tapped, so one touch on that edge brings the bead back.
+        // Completely invisible: a parked bead leaves nothing on screen. The
+        // handle-shaped region is still there to be tapped, so one touch brings
+        // the bead back. No autoresizing: the frame is recomputed on every
+        // install and the window rebuilds on size changes.
         hot.backgroundColor=UIColor.clearColor;
-        hot.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         hot.accessibilityLabel=@"呼出微珠";
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
             action:@selector(revealOrbFromHotspot)];
@@ -452,6 +488,7 @@
         _edgeHotspotWin=win;
         _edgeHotspot=hot;
     } else {
+        if(_edgeHotspotWin.windowLevel!=want) _edgeHotspotWin.windowLevel=want;
         _edgeHotspot.frame=frame;
     }
     FMLog(@"orb-reveal",[NSString stringWithFormat:@"hotspot %@ screen %.0fx%.0f ref %.0fx%.0f overlay-layer %.0fx%.0f strip %.0f,%.0f %.0fx%.0f win-level %.0f",
