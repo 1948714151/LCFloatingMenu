@@ -269,7 +269,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
                        format:^NSString *(CGFloat v){return [manager wheelIconSizeText:v];}
                           hint:@"最左边是跟随转盘；往右是固定点数，圆弧不变、只有图标变。放不下时自动停在最大值"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:20 max:110 def:FMHandleFloat(win,@"wheelArcGap",48) tag:43
+    [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:30 max:200 def:FMHandleFloat(win,@"wheelArcGap",48) tag:43
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"离圈 %.0f 点",v];}
                           hint:@"按住拖动，屏幕上的黄弧会跟着内外移动；数值越小越贴近图标"]
         to:rows group:FMWheelGroupShape];

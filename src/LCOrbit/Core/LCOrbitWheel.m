@@ -215,7 +215,7 @@ static const NSInteger kWheelRunDotTag = 9405;
     // does, so the number in the settings is the number on the screen.
     // v1.3.4: the strip sits past the OUTERMOST ring — with a second ring
     // that is the outer arc's radius (see outermostRadius).
-    self.homeGap = self.homeGap > 0 ? fmax(12, fmin(140, self.homeGap)) : kWheelHomeGap;
+    self.homeGap = self.homeGap > 0 ? fmax(12, fmin(200, self.homeGap)) : kWheelHomeGap;
     self.facingLeft = self.center.x > width * .5;
     self.baseAngle = self.facingLeft ? M_PI : 0;
     // Shrink the arc when the bead sits near the top or bottom edge, so no
@@ -359,7 +359,7 @@ static const NSInteger kWheelRunDotTag = 9405;
 
 - (void)setHomeGapLive:(CGFloat)gap {
     if(!self.active || !self.view) return;
-    self.homeGap = fmax(12, fmin(140, gap));
+    self.homeGap = fmax(12, fmin(200, gap));
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     self.homeArcLayer.path = [self tierArcPathAtRadius:[self outermostRadius] + self.homeGap].CGPath;

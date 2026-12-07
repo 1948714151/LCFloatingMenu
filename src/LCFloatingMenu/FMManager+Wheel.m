@@ -344,7 +344,7 @@
 }
 // The wheel settings beginInView does not take as parameters.
 - (void)applyWheelSettingsTo:(LCOrbitWheel *)wheel {
-    wheel.homeGap=Clamp(FMHandleFloat(self.window,@"wheelArcGap",48),20,110);
+    wheel.homeGap=Clamp(FMHandleFloat(self.window,@"wheelArcGap",48),30,200);
     wheel.iconSizeOverride=Clamp(FMHandleFloat(self.window,@"wheelIconSize",0),0,64);
     // v1.3.13: 背景效果——压暗/清透玻璃（两个独立开关，可叠加，都默认关）。
     // v1.3.14: 玻璃改真·清透（纯 alpha 白纱，不模糊），浓度各一根滑杆。
