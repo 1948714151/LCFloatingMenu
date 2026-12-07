@@ -734,6 +734,9 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
         [CATransaction commit];
     }
 
+    // v1.3.18.23: 选中改严格命中测试——只有手指真压在图标上才选中
+    // （手指到图标中心距离 ≤ 图标边长 0.75 倍），滑出图标立刻取消高亮；
+    // 不再按角度认槽位，所以图标外不会误选、松手没压着就不会打开 App。
     NSInteger index = -1;
     if(tier == 0 && distance >= self.deadZone) {
         // The pinned entry sits off the arc, so it is matched by distance
@@ -742,50 +745,17 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
             CGPoint dock = [self iconCenterAtIndex:self.dockIndex];
             if(hypot(point.x - dock.x, point.y - dock.y) <= self.iconSize) index = self.dockIndex;
         }
-        // v1.3.4: two rings pick by a radial band first. The band edge sits
-        // between the rings (outer radius minus half a ring gap), so a finger
-        // near an inner icon can never read as the outer ring and vice versa.
-        if(index < 0 && self.arcCount > 0 && self.outerScale > 0 && self.outerArcCount > 0) {
-            CGFloat bandEdge = self.radius * self.outerScale - self.iconSize * kWheelRingGap * .5;
-            if(distance < bandEdge) {
-                CGFloat relative = atan2(dy, dx) - self.baseAngle;
-                while(relative > M_PI) relative -= 2 * M_PI;
-                while(relative < -M_PI) relative += 2 * M_PI;
-                CGFloat half = self.halfAngle;
-                CGFloat t = self.arcCount <= 1 ? .5 : (relative + half) / (half * 2);
-                t = MIN(MAX(t, 0), 1);
-                NSInteger ordinal = (NSInteger)llround(t * (CGFloat)(self.arcCount - 1));
-                if(ordinal < 0) ordinal = 0;
-                if(ordinal > self.arcCount - 1) ordinal = self.arcCount - 1;
-                index = [self arcIndexForOrdinal:ordinal];
-            } else {
-                CGFloat relative = atan2(dy, dx) - self.baseAngle;
-                while(relative > M_PI) relative -= 2 * M_PI;
-                while(relative < -M_PI) relative += 2 * M_PI;
-                CGFloat half = self.outerHalfAngle;
-                CGFloat t = self.outerArcCount <= 1 ? .5 : (relative + half) / (half * 2);
-                t = MIN(MAX(t, 0), 1);
-                NSInteger ordinal = (NSInteger)llround(t * (CGFloat)(self.outerArcCount - 1));
-                if(ordinal < 0) ordinal = 0;
-                if(ordinal > self.outerArcCount - 1) ordinal = self.outerArcCount - 1;
-                index = [self outerIndexForOrdinal:ordinal];
+        // v1.3.18.23: 几何命中测试。命中范围内取离手指最近的图标，
+        // 一个都没压着就保持 -1（不选中）。
+        if(index < 0 && self.items.count > 0) {
+            CGFloat hit = self.iconSize * .75;
+            CGFloat best = hit;
+            for(NSInteger i = 0; i < (NSInteger)self.items.count; i++) {
+                if(i == self.dockIndex) continue;
+                CGPoint c = [self iconCenterAtIndex:i];
+                CGFloat d = hypot(point.x - c.x, point.y - c.y);
+                if(d <= best) { best = d; index = i; }
             }
-        }
-        // Single ring (the built-in layout, or the outer was dropped): the
-        // original angle match on the one arc.
-        if(index < 0 && self.arcCount > 0 && self.outerScale == 0) {
-            CGFloat relative = atan2(dy, dx) - self.baseAngle;
-            while(relative > M_PI) relative -= 2 * M_PI;
-            while(relative < -M_PI) relative += 2 * M_PI;
-            // Same arc the icons were laid out on — the full spread setting,
-            // no clustering — so a finger on an icon always picks that icon.
-            CGFloat half = self.halfAngle;
-            CGFloat t = self.arcCount <= 1 ? .5 : (relative + half) / (half * 2);
-            t = MIN(MAX(t, 0), 1);
-            NSInteger ordinal = (NSInteger)llround(t * (CGFloat)(self.arcCount - 1));
-            if(ordinal < 0) ordinal = 0;
-            if(ordinal > self.arcCount - 1) ordinal = self.arcCount - 1;
-            index = [self arcIndexForOrdinal:ordinal];
         }
     }
     if(index != self.hoverIndex) [self reflectHover:index];
