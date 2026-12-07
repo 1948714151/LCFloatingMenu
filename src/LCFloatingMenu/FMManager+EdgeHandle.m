@@ -420,6 +420,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 // 淡到的透明度下限 3%：低于 1% 系统会把视图从命中测试里剔除，把手就点不到了。
 
 - (void)edgeHandleScheduleFade {
+    // 1.3.18.10: 把手上有交互收尾 = 有操作，自动再隐藏计时重新起跑。
+    [self orbRehideSchedule];
     [self edgeHandleCancelFade];
     if(!FMHandleBool(self.window,@"edgeHandleAutoFade",YES)) return;
     if(!_edgeHandleHandle || _edgeHandleIntent!=0 || _wheelActive) return;

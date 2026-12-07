@@ -1,0 +1,36 @@
+1.3.18.10 hot-window structural parity + scene-bound geometry + auto-rehide + beat probes
+
+1.3.18.9 log forensics disproved the cover-window theory: the guest scene
+holds only 3 windows (main 0, overlay 75, UITextEffects 10), yet the level-76
+hotspot window received zero touches across two 16-17s tap series while the
+overlay below it kept working (wheel-home inside the guest). The last install
+before each dead series was geometrically correct (ref 932x430, strip
+872,130, level 76), so stale frames were not the killer either. The one
+structural difference left between the two windows was rootViewController
+(present on the working overlay, absent on the dead hotspot window), and the
+existing dump could never show the hotspot window itself (it always runs
+before the window is created).
+
+- FMEdgeHotspotWindow gains a rootViewController (structural parity with
+  LCOrbitPassThroughWindow; the root-view passthrough branch now active).
+- Window geometry now follows scene.coordinateSpace.bounds - the same source
+  LCOrbitOverlayManager.updateFrame uses for the overlay window, which stayed
+  correct through every fake-rotation flip - instead of the main window's
+  frame, which flips to a portrait offset (0,-502,430x932) inside guests.
+- Every install re-asserts visibility: window frame snapped back to the
+  scene bounds, hidden=NO, userInteractionEnabled=YES; foreign hides or
+  flipped frames can no longer leave a permanently dead window.
+- Diagnostics: hot-probe (hitTest logging, 0.5s throttle) answers whether
+  UIKit ever consults the window in the guest dead zone; hotspot-beat (2s
+  heartbeat while installed) reports registration in scene.windows, hidden/
+  level/frame, a self hit-test probe at the strip centre and a cross-scene
+  sweep of every visible window with the top foreign level and class.
+- New sub-toggle under the edge-reveal switch: auto-rehide after idle. Off by
+  default; 3-15s slider (default 5). Reveal starts the countdown, any bead/
+  handle/menu interaction restarts it, an open drawer/settings or an active
+  gesture skips the fire, and an idle fire clears _orbPokedInLandscape and
+  redraws through the parked branch (bead withdrawn, hotspot reinstalled).
+- Settings note updated: the reveal region is handle-shaped, not the whole
+  edge (1.3.18.9 behaviour reflected in copy).
+
+Version 1.3.18.10

@@ -216,6 +216,8 @@ extern const CGFloat FMEdgeHandleHitHeight;
     // v1.3.1: 停手自动淡化的计时器和当前状态（「隐藏微珠」的替代品）。
     NSTimer *_edgeHandleFadeTimer;
     BOOL _edgeHandleFaded;
+    // 1.3.18.10: 呼出后无操作自动再隐藏（「点边缘或侧拉呼出」的子开关）。
+    NSTimer *_orbRehideTimer;
     // The live wheel on the settings page: how many slider thumbs are down and
     // which hide request is the current one, so an old request cannot dismiss
     // a preview a newer touch has just brought back.
@@ -227,6 +229,8 @@ extern const CGFloat FMEdgeHandleHitHeight;
     // _edgeHotspot 是窗里那条 36pt 热区条，_edgeHotspotWin 是承载它的 UIWindow。
     UIView *_edgeHotspot;
     UIWindow *_edgeHotspotWin;
+    // 1.3.18.10: 热区心跳（2 秒一次，诊断 guest 里窗口状态漂移）。
+    NSTimer *_edgeHotspotBeatTimer;
     BOOL _isPanning;
     NSDictionary *_panPreferences;
     __weak UIButton *_panOrb;
@@ -296,6 +300,13 @@ extern const CGFloat FMEdgeHandleHitHeight;
 - (void)removeEdgeHotspot;
 - (void)syncOverlayLayerToWindow;
 - (void)revealOrbFromHotspot;
+// 1.3.18.10: 呼出后无操作自动再隐藏 + 热区心跳诊断。
+- (void)orbRehideSchedule;
+- (void)orbRehideCancel;
+- (void)orbRehideFire;
+- (void)edgeHotspotBeatStart;
+- (void)edgeHotspotBeatStop;
+- (void)edgeHotspotBeat;
 - (void)holdPanel:(UILongPressGestureRecognizer *)gesture;
 - (void)draw;
 - (void)stopDropletPull;

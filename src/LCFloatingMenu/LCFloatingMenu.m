@@ -378,6 +378,8 @@
     [self endScrubAnimated:NO];
     [self cancelOrbFade];
     [self edgeHandleCancelFade];
+    // 1.3.18.10: 呼出后自动再隐藏的计时随场景断开一并作废。
+    [self orbRehideCancel];
     // 1.3.18.8: 热区独立小窗跟随场景，断开前一并收掉。
     [self removeEdgeHotspot];
     [self invalidatePendingLaunch];

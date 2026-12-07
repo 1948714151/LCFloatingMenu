@@ -48,6 +48,8 @@
         [self clearOrbPress];
         // 1.3.18.8: 热区窗比 overlay 高一级，会压住内嵌设置页的边缘，打开时一并收掉。
         [self removeEdgeHotspot];
+        // 1.3.18.10: 设置页打开时自动再隐藏计时作废（关页重画会按状态重装）。
+        [self orbRehideCancel];
         if(self.orb) {
             self.orb.hidden=YES;
             self.orb.userInteractionEnabled=NO;
@@ -84,6 +86,8 @@
     [self.orb removeFromSuperview];self.orb=nil;
     // 1.3.18.8: 独立热区窗不能压在设置窗（Normal+90 之下、overlay 之上）中间。
     [self removeEdgeHotspot];
+    // 1.3.18.10: 设置窗打开时自动再隐藏计时作废。
+    [self orbRehideCancel];
     self.previousKeyWindow=nil;
     for(UIWindow *candidate in scene.windows) {
         if(candidate.isKeyWindow && candidate!=self.window) {
@@ -223,11 +227,27 @@
         // 隐藏后停靠边是呼出区（点一下/朝内拉）；子开关关：横屏彻底隐藏，
         // 只能转回竖屏恢复。
         NSMutableArray *hideRows=[NSMutableArray arrayWithObject:hideLand];
-        if(BoolPref(@"hideOrbLandscape",YES))
+        if(BoolPref(@"hideOrbLandscape",YES)) {
             [hideRows addObject:[self switchRowWithTitle:@"点边缘或侧拉呼出" key:@"edgeRevealOnHide" defaultValue:YES tag:37]];
+            // 1.3.18.10: 「呼出后无操作自动再隐藏」是「点边缘或侧拉呼出」的
+            // 子开关——只在外层开着时显示；秒数滑杆又只在本开关开着时显示。
+            if(BoolPref(@"edgeRevealOnHide",YES)) {
+                [hideRows addObject:[self switchRowWithTitle:@"呼出后无操作自动再隐藏" key:@"edgeRevealAutoRehide" defaultValue:NO tag:68]];
+                if(BoolPref(@"edgeRevealAutoRehide",NO)) {
+                    UIStackView *delayStack=[UIStackView new];
+                    delayStack.axis=UILayoutConstraintAxisVertical;
+                    delayStack.alignment=UIStackViewAlignmentFill;
+                    [self settingValueSlider:delayStack title:@"无操作几秒后隐藏" key:@"edgeRevealAutoRehideDelay"
+                        min:3 max:15 def:5 tag:69
+                        format:^NSString *(CGFloat value){ return [NSString stringWithFormat:@"%.0f 秒",value]; }];
+                    if(delayStack.arrangedSubviews.count)
+                        [hideRows addObject:delayStack.arrangedSubviews.lastObject];
+                }
+            }
+        }
         UIView *hideCard=FMCreateGroupedCard(hideRows,16);
         if(hideCard) [s addArrangedSubview:hideCard];
-        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。「点边缘或侧拉呼出」开着：隐藏后它停靠的那条边整条都是呼出区，点一下或朝屏幕内侧拉即呼出；关掉：横屏彻底隐藏，只能转回竖屏恢复。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
+        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。「点边缘或侧拉呼出」开着：隐藏后把手形状的位置就是呼出区（点一下/朝屏幕内侧拉即呼出），不是整条边；关掉：横屏彻底隐藏，只能转回竖屏恢复。「呼出后无操作自动再隐藏」再套一层：呼出后 3-15 秒不碰它就收回去，碰一下重新计时。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
         [self spacer:s size:10];
         [self settingHapticSlider:s];
         [self spacer:s size:14];
@@ -507,6 +527,8 @@
     if(tag==55||tag==56) return [NSString stringWithFormat:@"%.0f 点",value];
     if(tag==57||tag==60) return [NSString stringWithFormat:@"%.0f%%",value*100];
     if(tag==59) return [NSString stringWithFormat:@"%.0f 秒",value];
+    // 1.3.18.10: 呼出后无操作自动再隐藏的秒数。
+    if(tag==69) return [NSString stringWithFormat:@"%.0f 秒",value];
     if(tag==39) return [NSString stringWithFormat:@"%.0f 个",value];
     // v1.3.4: 第二圈数量（实际下限 = 内圈+2，构建时夹紧）。
     if(tag==62) return [NSString stringWithFormat:@"%.0f 个",value];
@@ -527,6 +549,8 @@
     if(tag==56) return @"edgeHandleLength";
     if(tag==57) return @"edgeHandleAlpha";
     if(tag==59) return @"edgeHandleFadeDelay";
+    // 1.3.18.10: 呼出后无操作自动再隐藏的秒数（全局键，不分横竖屏）。
+    if(tag==69) return @"edgeRevealAutoRehideDelay";
     if(tag==60) return @"edgeHandleFadedAlpha";
     // v1.3.4: 第二圈数量（轮盘行为分组）。
     if(tag==62) return @"wheelOuterCount";
@@ -1060,6 +1084,8 @@
         case 36:key=@"hideOrbLandscape";break;
         // 1.3.18.6: 隐藏后点边缘/侧拉呼出的子开关（挂在横屏自动隐藏下）。
         case 37:key=@"edgeRevealOnHide";break;
+        // 1.3.18.10: 呼出后无操作自动再隐藏（挂在「点边缘或侧拉呼出」下）。
+        case 68:key=@"edgeRevealAutoRehide";break;
         case 45:key=@"wheelDirectHome";break;
         case 58:key=@"edgeHandleAutoFade";break;
         // v1.3.4: 第二圈（轮盘行为分组，见 FMWheelSettingsController）。
@@ -1091,6 +1117,12 @@
     }
     // 子开关切换：开→立刻装回热区，关→立刻拆掉，不用等转屏/重画。
     if(sw.tag==37) [self draw];
+    // 1.3.18.10: 自动再隐藏开关切换——开→立即给已呼出的珠子起跑计时，
+    // 关→作废计时；秒数滑杆行跟着出现/消失（原地重建，保留滚动位置）。
+    if(sw.tag==68) {
+        [self orbRehideSchedule];
+        [self updateSettingsContent];
+    }
     if(sw.tag==58) {
         FMLog(@"edge-wheel",sw.isOn?@"auto-fade on":@"auto-fade off");
         // v1.3.12: 停手多久/淡化透明度两行只在开关开着时存在——轮盘设置

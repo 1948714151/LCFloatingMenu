@@ -114,6 +114,9 @@
 - (void)toggleMenu:(BOOL)forceMenu {
     FMBeginPreferenceSnapshot();
     @try {
+    // 1.3.18.10: 菜单开合也是操作——自动再隐藏计时重新起跑（开着抽屉时到点
+    // 也不收，见 orbRehideFire 的使用中守卫）。
+    [self orbRehideSchedule];
     // A hold that armed or just finished dragging must not also open the menu.
     if(!forceMenu && CACurrentMediaTime()<_suppressToggleAt) return;
     if(_wheelActive) { [[LCOrbitWheel sharedWheel] cancel]; _wheelActive=NO; _wheelItems=nil; }
