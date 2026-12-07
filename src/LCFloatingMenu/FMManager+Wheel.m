@@ -377,7 +377,7 @@
         return;
     }
     if(slider.tag==43) {
-        [wheel setHomeGapLive:Clamp(value,20,110)];
+        [wheel setHomeGapLive:Clamp(value,30,200)];
         return;
     }
     if(slider.tag==44) {
