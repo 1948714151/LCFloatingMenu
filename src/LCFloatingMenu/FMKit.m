@@ -405,10 +405,11 @@ static CGColorRef FMUpdatedCG(CGColorRef cg,NSArray<UIColor *> *before,NSArray<U
     UIColor *updated=FMMatchedPaletteColor([UIColor colorWithCGColor:cg],before,after);
     return updated?updated.CGColor:cg;
 }
-// 刷「没有 UIView 背书」的图层（渐变/描边/阴影/自绘形状）。UIView 自己的 layer 归
-// 视图遍历处理，两边互不越界——同一颜色不能被两遍匹配换两次色（新色可能恰好撞上
-// 调色板里另一个旧角色的 RGB）。
-static void FMRefreshOrphanLayers(CALayer *layer,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+// 单层换色：边框/阴影/描边/渐变。视图自己的层和孤儿层共用这一个入口，但各走
+// 各的遍历——同一层只处理一遍（同一颜色不能被两遍匹配换两次色，新色可能恰好
+// 撞上调色板里另一个旧角色的 RGB）。
+static void FMRefreshLayerColor(CALayer *layer,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+    if(layer.borderColor) layer.borderColor=FMUpdatedCG(layer.borderColor,before,after);
     if(layer.shadowColor) layer.shadowColor=FMUpdatedCG(layer.shadowColor,before,after);
     if([layer isKindOfClass:CAShapeLayer.class]) {
         CAShapeLayer *shape=(CAShapeLayer *)layer;
@@ -422,6 +423,11 @@ static void FMRefreshOrphanLayers(CALayer *layer,NSArray<UIColor *> *before,NSAr
             [colors addObject:(__bridge id)FMUpdatedCG((__bridge CGColorRef)cg,before,after)];
         gradient.colors=colors;
     }
+}
+// 刷「没有 UIView 背书」的图层（渐变/描边/阴影/自绘形状）。UIView 自己的 layer
+// 归视图遍历处理，两边互不越界。
+static void FMRefreshOrphanLayers(CALayer *layer,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+    FMRefreshLayerColor(layer,before,after);
     for(CALayer *sub in layer.sublayers) {
         if([sub.delegate isKindOfClass:UIView.class]) continue;   // 归视图遍历管
         FMRefreshOrphanLayers(sub,before,after);
@@ -431,8 +437,9 @@ void FMRefreshSettingsColors(UIView *view,NSArray *before,NSArray *after) {
     if([view isKindOfClass:UIColorWell.class]) return;
     view.backgroundColor=FMUpdatedSettingsColor(view.backgroundColor,before,after);
     view.tintColor=FMUpdatedSettingsColor(view.tintColor,before,after);
-    if(view.layer.borderColor) view.layer.borderColor=FMUpdatedCG(view.layer.borderColor,before,after);
-    if(view.layer.shadowColor) view.layer.shadowColor=FMUpdatedCG(view.layer.shadowColor,before,after);
+    // v1.3.18.19: 视图自己的层也可能是渐变/形状（如 FMDockPreviewView 的
+    // layerClass 就是 CAGradientLayer），不能只刷孤儿层。
+    FMRefreshLayerColor(view.layer,before,after);
     if([view isKindOfClass:UILabel.class]) {
         UILabel *label=(UILabel *)view;
         label.textColor=FMUpdatedSettingsColor(label.textColor,before,after);

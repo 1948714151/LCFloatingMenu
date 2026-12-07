@@ -642,10 +642,15 @@
     if(card) [stack addArrangedSubview:card];
     else [self addRow:control height:38 to:stack];
 }
-// v1.3.18.18: 换主题色后当页即时跟色 + 把手/微珠即时同步。
-// 旧病根两个：① FMRefreshSettingsColors 只做全等换色，衍生透明度色/渐变/描边/
-// 阴影全漏，设置页只能退出重建才变；② 换色只刷预览、不走滑杆那条把手刷新链
-// （drawOrb→drawEdgeHandle），把手得碰一下滑杆才同步。这里两处都补上。
+// v1.3.18.18 起：换主题色后当页即时跟色 + 把手/微珠即时同步。
+// v1.3.18.19 真机实测补三个漏网（.18 后把手和顶栏还是老样子）：
+//   ① 把手不重建——drawEdgeHandle 幂等（尺寸没变直接 return），.18 只重画没拆旧，
+//      永远撞在守卫上。滑杆 55/56/57 松手是 teardownEdgeHandle 后下次 draw 才重建
+//      （这就是"调一下滑杆就同步"的原因），照抄：先拆再画。
+//   ② 顶栏不跟色——内嵌模式（guest 里嵌进 overlay 根视图，没有 settingsWindow）
+//      原来整条导航主题都不刷；且导航栏背景不在任何页面 VC 的视图树里，
+//      现在导航主题无条件重放、换色扫描从窗口/屏幕根整体进。
+//   ③ 轮盘设置页的把手预览是自配混合色，换色认亲认不出，按滑杆那套直接重建。
 - (void)themeColorChanged:(UIColorWell *)well {
     BOOL dark=well.tag==201;
     NSString *hex=FMHex(well.selectedColor);
@@ -653,20 +658,28 @@
     NSArray *before=FMSettingsPalette();
     SetPref(dark?@"accentDark":@"accentLight",hex);
     NSArray *after=FMSettingsPalette();
-    if(self.settingsWindow) {
-        self.settingsWindow.backgroundColor=FMThemeColor(FMColorBackground);
-        FMApplyNavigationTheme(self.settingsNavigation);
-    }
+    FMApplyNavigationTheme(self.settingsNavigation);
+    if(self.settingsWindow) self.settingsWindow.backgroundColor=FMThemeColor(FMColorBackground);
     // 换图层色禁止隐式动画：CALayer 的 borderColor/渐变色直接赋值默认带 0.25s
     // 动画，拖取色器时颜色会拖尾糊掉，关掉后逐帧即刷即见。
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    for(UIViewController *controller in self.settingsNavigation.viewControllers)
-        if(controller.isViewLoaded) FMRefreshSettingsColors(controller.view,before,after);
+    UIView *root=self.settingsWindow?(UIView *)self.settingsWindow:self.settingsScreen;
+    if(root) FMRefreshSettingsColors(root,before,after);
+    for(UIViewController *controller in self.settingsNavigation.viewControllers) {
+        if(!controller.isViewLoaded) continue;
+        if([controller isKindOfClass:FMWheelSettingsController.class])
+            [(FMWheelSettingsController *)controller refreshHandlePreviewWithTag:0 value:-1];
+        else if([controller isKindOfClass:FMDockSettingsController.class])
+            [[(FMDockSettingsController *)controller preview] reload];
+    }
     [CATransaction commit];
     [self refreshOrbPreview];
     if(self.settingsWindow) [self scheduleThemeRedraw];
-    else [self draw];
+    else {
+        [self teardownEdgeHandle];   // 拆旧把手，draw 才会按新色重建（幂等守卫）
+        [self draw];
+    }
     FMLog(@"theme-color",[NSString stringWithFormat:@"%@=%@",dark?@"dark":@"light",hex]);
 }
 // 和 dockSettingsChanged 同款防抖：拖取色器连续触发时 0.12s 合成一帧，不闪不卡。
@@ -678,6 +691,8 @@
         FMManager *manager=weakSelf;
         if(!manager) return;
         manager.themeRedrawScheduled=NO;
+        // 先拆把手再画——同 ①：不拆旧的，drawEdgeHandle 的幂等守卫直接 return。
+        [manager teardownEdgeHandle];
         [manager drawOrb];                 // 微珠/把手同一条链（wheel 模式转 drawEdgeHandle）
         [manager applyOrbUpdateIndicator];
         [manager refreshOrbPreview];

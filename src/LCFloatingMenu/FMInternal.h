@@ -48,6 +48,8 @@ extern const CGFloat FMEdgeHandleHitHeight;
 // at a time. Same pattern as the sidebar page above.
 @interface FMWheelSettingsController : UIViewController
 - (void)rebuild;
+// v1.3.18.19: 主题色换色后把手预览即时重建（原只在滑杆回调里用，换色同步也要调）。
+- (void)refreshHandlePreviewWithTag:(NSInteger)tag value:(CGFloat)value;
 @end
 
 // ---------------------------------------------------------------------------

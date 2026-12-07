@@ -1,0 +1,12 @@
+1.3.18.19: 主题色同步补漏——把手拆旧重建＋顶栏导航主题＋预览卡重建
+
+.18 真机实测三个漏网：
+1. drawEdgeHandle 幂等守卫（尺寸没变 return）让 .18 的"重画"永远空转——
+   换色链改为 teardownEdgeHandle 后再 drawOrb/draw（照抄滑杆 55/56/57
+   松手路径），把手当页换色。
+2. FMApplyNavigationTheme 改无条件调用（内嵌模式原来整条不刷）；换色扫描
+   从 settingsWindow/settingsScreen 根整体进，盖住导航栏背景视图。
+3. 轮盘把手预览 refreshHandlePreviewWithTag:0 value:-1、侧栏预览卡 reload
+   显式重建（预览用自配混合色，认亲认不出）；FMRefreshLayerColor 补视图
+   自绘渐变层（layerClass=CAGradientLayer 那类）。
+FMInternal.h 给 FMWheelSettingsController 补 refreshHandlePreviewWithTag 声明。
