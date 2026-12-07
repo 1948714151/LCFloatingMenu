@@ -642,21 +642,46 @@
     if(card) [stack addArrangedSubview:card];
     else [self addRow:control height:38 to:stack];
 }
+// v1.3.18.18: 换主题色后当页即时跟色 + 把手/微珠即时同步。
+// 旧病根两个：① FMRefreshSettingsColors 只做全等换色，衍生透明度色/渐变/描边/
+// 阴影全漏，设置页只能退出重建才变；② 换色只刷预览、不走滑杆那条把手刷新链
+// （drawOrb→drawEdgeHandle），把手得碰一下滑杆才同步。这里两处都补上。
 - (void)themeColorChanged:(UIColorWell *)well {
     BOOL dark=well.tag==201;
     NSString *hex=FMHex(well.selectedColor);
     if(!hex) return;
     NSArray *before=FMSettingsPalette();
     SetPref(dark?@"accentDark":@"accentLight",hex);
+    NSArray *after=FMSettingsPalette();
     if(self.settingsWindow) {
-        NSArray *after=FMSettingsPalette();
         self.settingsWindow.backgroundColor=FMThemeColor(FMColorBackground);
         FMApplyNavigationTheme(self.settingsNavigation);
-        for(UIViewController *controller in self.settingsNavigation.viewControllers)
-            if(controller.isViewLoaded) FMRefreshSettingsColors(controller.view,before,after);
-        [self refreshOrbPreview];
-    } else [self draw];
+    }
+    // 换图层色禁止隐式动画：CALayer 的 borderColor/渐变色直接赋值默认带 0.25s
+    // 动画，拖取色器时颜色会拖尾糊掉，关掉后逐帧即刷即见。
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for(UIViewController *controller in self.settingsNavigation.viewControllers)
+        if(controller.isViewLoaded) FMRefreshSettingsColors(controller.view,before,after);
+    [CATransaction commit];
+    [self refreshOrbPreview];
+    if(self.settingsWindow) [self scheduleThemeRedraw];
+    else [self draw];
     FMLog(@"theme-color",[NSString stringWithFormat:@"%@=%@",dark?@"dark":@"light",hex]);
+}
+// 和 dockSettingsChanged 同款防抖：拖取色器连续触发时 0.12s 合成一帧，不闪不卡。
+- (void)scheduleThemeRedraw {
+    if(self.themeRedrawScheduled) return;
+    self.themeRedrawScheduled=YES;
+    __weak typeof(self) weakSelf=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.12*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        FMManager *manager=weakSelf;
+        if(!manager) return;
+        manager.themeRedrawScheduled=NO;
+        [manager drawOrb];                 // 微珠/把手同一条链（wheel 模式转 drawEdgeHandle）
+        [manager applyOrbUpdateIndicator];
+        [manager refreshOrbPreview];
+    });
 }
 - (void)customThemeColorRow:(UIView **)outRow title:(NSString *)title dark:(BOOL)dark {
     // v1.3.2: 行构建抽出来供 diyPage 打包成一张卡（原来自带 13 圆角底色、

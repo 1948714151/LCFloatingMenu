@@ -368,17 +368,71 @@ NSArray<UIColor *> *FMSettingsPalette(void) {
     for(NSNumber *alpha in @[@.20,@.25,@.35,@.50]) [colors addObject:[FMAccent() colorWithAlphaComponent:alpha.doubleValue]];
     return colors;
 }
+// ---- v1.3.18.18 主题色即时同步 ----
+// 设置页大量用色是「主题色＋某档透明度」的衍生色（分隔线 .38、行底 .50、玻璃底
+// .94……），还有渐变/描边/阴影层里的颜色；旧的全等匹配一个都对不上，换色只能退出
+// 重建。改成按 RGB 认亲（透明度不算），命中后换新色、把原来的透明度原样保留。
+static BOOL FMColorRGBA(UIColor *color,CGFloat *r,CGFloat *g,CGFloat *b,CGFloat *a) {
+    if([color getRed:r green:g blue:b alpha:a]) return YES;
+    CGFloat white=0;   // 灰度色兜底（getRed 对灰度色会失败）
+    if([color getWhite:&white alpha:a]) { *r=*g=*b=white; return YES; }
+    return NO;
+}
+static BOOL FMSameRGB(UIColor *a,UIColor *b) {
+    CGFloat ar,ag,ab,aa,br,bg,bb,ba;
+    if(!FMColorRGBA(a,&ar,&ag,&ab,&aa)||!FMColorRGBA(b,&br,&bg,&bb,&ba)) return NO;
+    return fabs(ar-br)<.004 && fabs(ag-bg)<.004 && fabs(ab-bb)<.004;   // ≈1/255
+}
+// 命中调色板返回换好的颜色（保留原透明度）；没命中返回 nil，由调用方原样保留。
+static UIColor *FMMatchedPaletteColor(UIColor *color,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+    if(!color||before.count!=after.count||!before.count) return nil;
+    for(NSUInteger i=0;i<before.count;i++) {
+        if(!FMSameRGB(color,before[i])) continue;
+        CGFloat r,g,b,alpha,oldR,oldG,oldB,oldA;
+        if(!FMColorRGBA(after[i],&r,&g,&b,&alpha)) return nil;
+        if(!FMColorRGBA(color,&oldR,&oldG,&oldB,&oldA)) return nil;
+        return [UIColor colorWithRed:r green:g blue:b alpha:oldA];
+    }
+    return nil;
+}
 UIColor *FMUpdatedSettingsColor(UIColor *color,NSArray *before,NSArray *after) {
     if(!color) return nil;
-    NSUInteger index=[before indexOfObject:color];
-    return index==NSNotFound?color:after[index];
+    UIColor *updated=FMMatchedPaletteColor(color,before,after);
+    return updated?updated:color;
+}
+static CGColorRef FMUpdatedCG(CGColorRef cg,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+    if(!cg) return cg;
+    UIColor *updated=FMMatchedPaletteColor([UIColor colorWithCGColor:cg],before,after);
+    return updated?updated.CGColor:cg;
+}
+// 刷「没有 UIView 背书」的图层（渐变/描边/阴影/自绘形状）。UIView 自己的 layer 归
+// 视图遍历处理，两边互不越界——同一颜色不能被两遍匹配换两次色（新色可能恰好撞上
+// 调色板里另一个旧角色的 RGB）。
+static void FMRefreshOrphanLayers(CALayer *layer,NSArray<UIColor *> *before,NSArray<UIColor *> *after) {
+    if(layer.shadowColor) layer.shadowColor=FMUpdatedCG(layer.shadowColor,before,after);
+    if([layer isKindOfClass:CAShapeLayer.class]) {
+        CAShapeLayer *shape=(CAShapeLayer *)layer;
+        if(shape.strokeColor) shape.strokeColor=FMUpdatedCG(shape.strokeColor,before,after);
+        if(shape.fillColor) shape.fillColor=FMUpdatedCG(shape.fillColor,before,after);
+    }
+    if([layer isKindOfClass:CAGradientLayer.class]) {
+        CAGradientLayer *gradient=(CAGradientLayer *)layer;
+        NSMutableArray *colors=[NSMutableArray arrayWithCapacity:gradient.colors.count];
+        for(id cg in gradient.colors)
+            [colors addObject:(__bridge id)FMUpdatedCG((__bridge CGColorRef)cg,before,after)];
+        gradient.colors=colors;
+    }
+    for(CALayer *sub in layer.sublayers) {
+        if([sub.delegate isKindOfClass:UIView.class]) continue;   // 归视图遍历管
+        FMRefreshOrphanLayers(sub,before,after);
+    }
 }
 void FMRefreshSettingsColors(UIView *view,NSArray *before,NSArray *after) {
     if([view isKindOfClass:UIColorWell.class]) return;
     view.backgroundColor=FMUpdatedSettingsColor(view.backgroundColor,before,after);
     view.tintColor=FMUpdatedSettingsColor(view.tintColor,before,after);
-    if(view.layer.borderColor) view.layer.borderColor=FMUpdatedSettingsColor(
-        [UIColor colorWithCGColor:view.layer.borderColor],before,after).CGColor;
+    if(view.layer.borderColor) view.layer.borderColor=FMUpdatedCG(view.layer.borderColor,before,after);
+    if(view.layer.shadowColor) view.layer.shadowColor=FMUpdatedCG(view.layer.shadowColor,before,after);
     if([view isKindOfClass:UILabel.class]) {
         UILabel *label=(UILabel *)view;
         label.textColor=FMUpdatedSettingsColor(label.textColor,before,after);
@@ -393,6 +447,10 @@ void FMRefreshSettingsColors(UIView *view,NSArray *before,NSArray *after) {
     if([view isKindOfClass:UISlider.class]) {view.tintColor=FMAccent();return;}
     if([view isKindOfClass:UISwitch.class]) {((UISwitch *)view).onTintColor=FMSwitchGreen();return;}
     for(UIView *child in view.subviews) FMRefreshSettingsColors(child,before,after);
+    for(CALayer *sub in view.layer.sublayers) {
+        if([sub.delegate isKindOfClass:UIView.class]) continue;
+        FMRefreshOrphanLayers(sub,before,after);
+    }
 }
 CGFloat FMOrbScale(void) {
     return Clamp(FloatPref(@"orbScale",Clamp(FloatPref(@"orbWidth",12)/12.,.70,1.90)),.70,1.90);

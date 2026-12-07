@@ -80,6 +80,7 @@ extern const CGFloat FMEdgeHandleHitHeight;
 @property(nonatomic,assign) BOOL launchSystemMenuMode;
 @property(nonatomic,strong) UIView *settingsScreen;
 @property(nonatomic,assign) BOOL settingsDockRedrawScheduled;
+@property(nonatomic,assign) BOOL themeRedrawScheduled;
 @property(nonatomic,strong) UIWindow *settingsWindow;
 @property(nonatomic,strong) UIView *orbPreviewHost;
 @property(nonatomic,weak) UIView *dimensionsPreview;
