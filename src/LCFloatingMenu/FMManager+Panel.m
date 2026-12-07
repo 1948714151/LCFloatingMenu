@@ -551,11 +551,23 @@
             (unsigned long)(compact?compactActions:2),(unsigned long)appCount]);
     }
     CGFloat visualW=pw*actualScale, visualH=ph*actualScale;
-    CGFloat edgeInset=(self.left?safe.left:safe.right)+(small?0:10);
+    // v1.3.18.14: 抽屉水平贴物理屏幕边——不再避让系统安全区（横屏右侧短边
+    // 系统仍会预留约 50pt，但用户实测那里没有需要避让的东西，避让只会显得
+    // 「偏左」）。贴边后横竖屏行为一致。normal 大面板保留 10pt 设计余量。
+    CGFloat edgeInset=small?0:10;
     CGFloat centerX=self.left?(edgeInset+visualW*.5):(bounds.size.width-edgeInset-visualW*.5);
-    CGFloat topY=small?Clamp(CGRectGetMidY(self.orb.frame)-visualH*.48,
-                          safeTop,bounds.size.height-safeBottom-visualH)
-                   :safeTop+(available-visualH)*.5;
+    // v1.3.18.14: 垂直定位——竖屏保持锚珠子展开；横屏（宽>高）空间紧，改为
+    // 在自由区（安全区顶 ~ 标签栏上方）垂直居中，上下留白对称，不再顶格。
+    CGFloat topY;
+    if(small && bounds.size.width>bounds.size.height) {
+        topY=safeTop+(bounds.size.height-safeTop-safeBottom-visualH)*.5;
+        topY=MAX(safeTop,topY);
+    } else if(small) {
+        topY=Clamp(CGRectGetMidY(self.orb.frame)-visualH*.48,
+                   safeTop,MAX(safeTop,bounds.size.height-safeBottom-visualH));
+    } else {
+        topY=safeTop+(available-visualH)*.5;
+    }
     CGFloat centerY=topY+visualH*.5;
     UIControl *under=[[UIControl alloc] initWithFrame:bounds];
     under.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.06];

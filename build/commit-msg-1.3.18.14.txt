@@ -1,0 +1,7 @@
+1.3.18.14: 横屏抽屉贴边+垂直居中对称
+
+- buildPanel 水平定位：small 抽屉 edgeInset 去掉 safe.left/right 避让，
+  直接贴物理屏幕边（normal 大面板保留 10pt 余量）。
+- buildPanel 垂直定位：横屏（宽>高）改为自由区垂直居中
+  safeTop+(height-safeTop-safeBottom-visualH)/2，下限 MAX(safeTop,...)；
+  竖屏保持锚珠子（orb 中心-0.48H）不变。
