@@ -560,11 +560,17 @@
     CGFloat edgeInset=small?0:10;
     CGFloat centerX=self.left?(edgeInset+visualW*.5):(bounds.size.width-edgeInset-visualW*.5);
     // v1.3.18.14: 垂直定位——竖屏保持锚珠子展开；横屏（宽>高）空间紧，改为
-    // 在自由区（安全区顶 ~ 标签栏上方）垂直居中，上下留白对称，不再顶格。
+    // 垂直居中，不再顶格。
     CGFloat topY;
     if(small && bounds.size.width>bounds.size.height) {
-        topY=safeTop+(bounds.size.height-safeTop-safeBottom-visualH)*.5;
-        topY=MAX(safeTop,topY);
+        // v1.3.18.16: 横屏按整屏视觉居中。自由区上下基准本身不等
+        // （safeTop 38 vs 标签栏预留 60），按自由区居中永远残留
+        // (60-38)/2=11pt 的偏上；横屏顶部无系统 UI，直接以屏幕中心
+        // 对齐，上下留白才真正相等。抽屉底不越过 height-safeBottom，
+        // 满高时回落防压 LC 标签栏。
+        CGFloat centered=(bounds.size.height-visualH)*.5;
+        CGFloat capped=bounds.size.height-safeBottom-visualH;
+        topY=MAX(safeTop,MIN(centered,capped));
     } else if(small) {
         topY=Clamp(CGRectGetMidY(self.orb.frame)-visualH*.48,
                    safeTop,MAX(safeTop,bounds.size.height-safeBottom-visualH));

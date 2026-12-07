@@ -1,0 +1,6 @@
+1.3.18.16: 横屏抽屉残余偏上修复——整屏视觉居中
+
+- buildPanel：横屏抽屉 topY 从「自由区居中」改为「整屏居中」——
+  safeTop(38) 与 safeBottom(60) 不等导致自由区居中残留 11pt 偏上；
+  顶部横屏无系统 UI，直接 (height-visualH)/2，上下留白相等。
+  满高时 capped=height-safeBottom-visualH 回落防压标签栏。
