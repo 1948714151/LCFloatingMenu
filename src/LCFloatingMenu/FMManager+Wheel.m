@@ -48,10 +48,11 @@
     }
     // v1.3.18.24 重写排位：整条顺序 = 收藏（固定位）→ 最近使用（MRU）→ 其余
     // （抽屉顺序）。内圈取前 want 个、外圈取接下来的 outerCount 个，都是
-    // 「居中向两边」铺弧。收藏固定占内圈最靠里的槽位：第 1 个收藏永远正中、
-    // 第 2、3 个在两侧交替往外，位置不随最近使用变动（肌肉记忆，闭眼可点）；
-    // 最近使用的填收藏块外侧，越近越靠里。没收藏就整圈按 MRU 排（和旧版
-    // 「最近居中」一致）。收藏多于内圈槽位时只认前 want 个，多的当普通应用。
+    // 「居中向两边」铺弧。收藏固定占内圈最靠里的槽位：列表序第 1 个收藏永远
+    // 正中、第 2、3 个在两侧交替往外，位置不随最近使用变动（肌肉记忆，闭眼
+    // 可点）；v1.3.18.25 起收藏顺序 = 应用列表（管理应用拖拽）序。最近使用的
+    // 填收藏块外侧，越近越靠里。没收藏就整圈按 MRU 排（和旧版「最近居中」
+    // 一致）。收藏多于内圈槽位时只认前 want 个，多的当普通应用。
     id stored=[HostDefaults() objectForKey:Pref(@"wheelRecentKeys")];
     NSArray *memory=[stored isKindOfClass:NSArray.class]?stored:@[];
     // 统一池（live 在前），条目指针唯一；used 记录已落位的，后面不再取。
@@ -59,8 +60,9 @@
     [pool addObjectsFromArray:idle];
     NSMutableArray *ordered=[NSMutableArray array];
     NSMutableSet *used=[NSMutableSet set];
-    // 1) 收藏固定位：按收藏顺序取前 want 个能找到的（对不上（已卸载）就跳过）。
-    for(NSString *pin in [self favorites]) {
+    // 1) 收藏固定位：按应用列表顺序（favoritesInListOrder）取前 want 个能找到的
+    //    （对不上（已卸载）就跳过）。v1.3.18.25 起和抽屉顶部收藏条同序。
+    for(NSString *pin in [self favoritesInListOrder]) {
         if((NSInteger)ordered.count>=want) break;
         if(![pin isKindOfClass:NSString.class]||!pin.length) continue;
         for(NSDictionary *item in pool) {

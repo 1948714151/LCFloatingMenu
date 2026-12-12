@@ -223,6 +223,30 @@
     NSArray *v=[HostDefaults() arrayForKey:Pref(@"favoritePaths")];
     return [v isKindOfClass:NSArray.class]?v:@[];
 }
+// v1.3.18.25: 收藏的排列顺序改成跟随应用列表（管理应用里拖拽排好的 visibleApps 序），
+// 不按收藏添加的先后。对不上任何应用的条目（已卸载/部分清单缺失）保留收藏时的相对
+// 顺序排在最后，仍可在管理页显式移除。轮盘收藏固定位和抽屉顶部收藏条都用这份顺序，
+// 两处位置一致、肌肉记忆才稳。
+- (NSArray<NSString*> *)favoritesInListOrder {
+    NSArray<NSString*> *pins=[self favorites];
+    if(pins.count<2) return pins;
+    NSMutableArray<NSString*> *sorted=[NSMutableArray arrayWithCapacity:pins.count];
+    NSMutableSet<NSString*> *placed=[NSMutableSet setWithCapacity:pins.count];
+    for(NSDictionary *app in [self visibleApps]) {
+        NSString *key=FMAppKey(app);
+        NSString *path=[app[@"path"] isKindOfClass:NSString.class]?app[@"path"]:nil;
+        for(NSString *pin in pins) {
+            if([placed containsObject:pin]) continue;
+            if([key isEqualToString:pin]||(path&&[path isEqualToString:pin])) {
+                [placed addObject:pin];
+                [sorted addObject:pin];
+                break;
+            }
+        }
+    }
+    for(NSString *pin in pins) if(![placed containsObject:pin]) [sorted addObject:pin];
+    return sorted;
+}
 - (NSArray<NSString*> *)unavailableFavorites {
     // Guest inventories can be partial. Expose absent identities for explicit
     // removal without assuming that a missing entry has been uninstalled.
@@ -514,13 +538,15 @@
     return bar;
 }
 
-// The apps pinned as favorites, in the order they were pinned, at most four. Empty when
-// every app is pinned: the strip is a shortcut into a longer list, and repeating the whole
-// list above the rows would only say the same thing twice.
+// The apps pinned as favorites, at most four — the strip only fits four cells and any
+// extra favorites keep working on the wheel. v1.3.18.25: the order follows the app list
+// (favoritesInListOrder, i.e. the drag order in 管理应用), not the order they were pinned.
+// Empty when every app is pinned: the strip is a shortcut into a longer list, and repeating
+// the whole list above the rows would only say the same thing twice.
 - (NSArray<NSDictionary *> *)pinnedApps {
     NSArray<NSDictionary *> *apps=[self visibleApps];
     NSMutableArray<NSDictionary *> *pinned=[NSMutableArray array];
-    for(NSString *key in [self favorites]) for(NSDictionary *item in apps)
+    for(NSString *key in [self favoritesInListOrder]) for(NSDictionary *item in apps)
         if(([key isEqualToString:FMAppKey(item)] || [key isEqualToString:item[@"path"]]) && pinned.count<4) {
             [pinned addObject:item];
             break;
@@ -631,10 +657,9 @@
         [pins removeObject:path];[pins removeObject:app[@"path"]];
     }
     else {
-        if(pins.count>=4) {
-            [self showMessage:@"常用应用已满" details:@"最多固定 4 个应用，请先取消一个固定项。"];
-            return;
-        }
+        // v1.3.18.25: 收藏数量不限（原来是第 5 个弹「常用应用已满」被拒）。多出来的
+        // 收藏照常生效：抽屉顶部收藏条只显示列表序最靠前的 4 个，轮盘固定位只认内圈
+        // 槽位数（多的按普通应用排），都不影响继续收藏。
         [pins addObject:path];
     }
     SetPref(@"favoritePaths",pins);

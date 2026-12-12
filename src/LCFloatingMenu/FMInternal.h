@@ -363,6 +363,9 @@ extern const CGFloat FMEdgeHandleHitHeight;
 - (void)rememberCurrentApp;
 - (NSArray<NSDictionary *> *)orderedAppsForMenu;
 - (NSArray<NSString*> *)favorites;
+// v1.3.18.25: 收藏按应用列表（管理应用拖拽序）排列的顺序返回，不再是收藏添加顺序；
+// 对不上应用列表的（已卸载）保持原相对顺序排在最后。
+- (NSArray<NSString*> *)favoritesInListOrder;
 - (NSArray<NSString*> *)unavailableFavorites;
 - (void)appPage:(UIStackView *)stack;
 - (void)buildAppHeader:(UIView *)glass;

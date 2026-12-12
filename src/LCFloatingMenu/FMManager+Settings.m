@@ -231,7 +231,15 @@
         UIView *sw7=[self switchRowWithTitle:@"启动上次选择的页面" key:@"autoLaunchLastApp" defaultValue:NO tag:26];
         UIView *sw5=[self switchRowWithTitle:@"切换前二次确认" key:@"confirm" defaultValue:YES tag:2];
         UIView *sw6=[self switchRowWithTitle:@"显示重启按钮" key:@"showRestart" defaultValue:YES tag:3];
-        UIView *appCard=FMCreateGroupedCard(@[sw4,sw7,sw5,sw6],16);
+        // v1.3.18.25: 「抽屉里最近使用的排前面」只管抽屉列表（recentOpenedAppKeys），
+        // 轮盘模式抽屉整个退场，这行没有落点就不显示；切回微珠/系统（LC）再出现。
+        // 开关已存的值不动，只是行不画出来。
+        NSMutableArray *appSwitchRows=[NSMutableArray array];
+        if([self switchGestureIndex]!=2) [appSwitchRows addObject:sw4];
+        [appSwitchRows addObject:sw7];
+        [appSwitchRows addObject:sw5];
+        [appSwitchRows addObject:sw6];
+        UIView *appCard=FMCreateGroupedCard(appSwitchRows,16);
         if(appCard) [s addArrangedSubview:appCard];
         // v1.3.1: 手势整组搬到外观分节（日间与夜间下面）了，行为页不再重复。
     } else if([category isEqualToString:@"compatibility"]) {
@@ -801,8 +809,8 @@
         row.backgroundColor=UIColor.clearColor;
         [row.heightAnchor constraintEqualToConstant:68].active=YES;
         [group addArrangedSubview:row];
-        // Selected circular control = favorite. The four-favorite limit and
-        // scoped private/shared identity are handled by the existing pinApp:.
+        // Selected circular control = favorite. Scoped private/shared identity is
+        // handled by the existing pinApp:; v1.3.18.25 起收藏数量不限。
         BOOL favored=[pins containsObject:FMAppKey(app)] || [pins containsObject:app[@"path"]];
         UIButton *selection=[UIButton buttonWithType:UIButtonTypeCustom];
         selection.translatesAutoresizingMaskIntoConstraints=NO;
