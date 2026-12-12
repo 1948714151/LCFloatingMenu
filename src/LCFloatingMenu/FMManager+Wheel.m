@@ -46,79 +46,81 @@
         if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
         [idle addObject:@{@"icon":icon,@"title":app[@"title"]?:@"",@"payload":app}];
     }
-    // v1.3.6 重写排序：内圈整圈按轮盘 MRU 排——最近打开的居中，依次往两边
-    // 排开。展开方向：弧数组从上端排到下端（LCOrbitWheel 按序铺弧），所以
-    // 「居中向两边」= 从数组中点开始，先下侧再上侧交替放：中点放最近的，
-    // 然后第 1 新的放右边（中点+1）、第 2 新的放左边（中点-1），交替进行。
+    // v1.3.18.24 重写排位：整条顺序 = 收藏（固定位）→ 最近使用（MRU）→ 其余
+    // （抽屉顺序）。内圈取前 want 个、外圈取接下来的 outerCount 个，都是
+    // 「居中向两边」铺弧。收藏固定占内圈最靠里的槽位：第 1 个收藏永远正中、
+    // 第 2、3 个在两侧交替往外，位置不随最近使用变动（肌肉记忆，闭眼可点）；
+    // 最近使用的填收藏块外侧，越近越靠里。没收藏就整圈按 MRU 排（和旧版
+    // 「最近居中」一致）。收藏多于内圈槽位时只认前 want 个，多的当普通应用。
     id stored=[HostDefaults() objectForKey:Pref(@"wheelRecentKeys")];
     NSArray *memory=[stored isKindOfClass:NSArray.class]?stored:@[];
-    // key → 条目（idle 里的记忆表，供 MRU 链取条目）。
-    NSMutableDictionary<NSString *,NSDictionary *> *idleByKey=[NSMutableDictionary dictionary];
-    for(NSDictionary *item in idle) {
-        NSDictionary *app=item[@"payload"];
-        if(![app isKindOfClass:NSDictionary.class]) continue;
-        NSString *k=FMAppKey(app);
-        if([k isKindOfClass:NSString.class]&&k.length) idleByKey[k]=item;
+    // 统一池（live 在前），条目指针唯一；used 记录已落位的，后面不再取。
+    NSMutableArray *pool=[NSMutableArray arrayWithArray:live];
+    [pool addObjectsFromArray:idle];
+    NSMutableArray *ordered=[NSMutableArray array];
+    NSMutableSet *used=[NSMutableSet set];
+    // 1) 收藏固定位：按收藏顺序取前 want 个能找到的（对不上（已卸载）就跳过）。
+    for(NSString *pin in [self favorites]) {
+        if((NSInteger)ordered.count>=want) break;
+        if(![pin isKindOfClass:NSString.class]||!pin.length) continue;
+        for(NSDictionary *item in pool) {
+            NSDictionary *app=item[@"payload"];
+            if(![app isKindOfClass:NSDictionary.class]||[used containsObject:item]) continue;
+            NSString *key=FMAppKey(app);
+            NSString *path=[app[@"path"] isKindOfClass:NSString.class]?app[@"path"]:nil;
+            if([key isEqualToString:pin]||(path&&[path isEqualToString:pin])) {
+                [used addObject:item];[ordered addObject:item];break;
+            }
+        }
     }
-    // MRU 链：按记忆顺序铺（记忆头 = 最近），在跑但不在记忆里的插到链头（最新）。
+    // 2) MRU 链：按记忆顺序铺（记忆头 = 最近），在跑但不在记忆里的插到链头（最新）。
     NSMutableArray<NSDictionary *> *chain=[NSMutableArray array];
-    NSMutableSet<NSString *> *taken=[NSMutableSet set];
     for(NSString *key in memory) {
-        if((NSInteger)chain.count>=want+8) break;
+        if((NSInteger)chain.count>=24) break;
         if(![key isKindOfClass:NSString.class]||!key.length) continue;
-        NSDictionary *item=idleByKey[key];
-        if(item && ![taken containsObject:key]) { [taken addObject:key]; [chain addObject:item]; continue; }
-        for(NSDictionary *running in live) {
-            NSDictionary *app=running[@"payload"];
-            if(![app isKindOfClass:NSDictionary.class]) continue;
+        for(NSDictionary *item in pool) {
+            NSDictionary *app=item[@"payload"];
+            if(![app isKindOfClass:NSDictionary.class]||[used containsObject:item]) continue;
             NSString *rk=FMAppKey(app);
-            if([rk isKindOfClass:NSString.class]&&[rk isEqualToString:key]&&![taken containsObject:rk]) {
-                [taken addObject:rk];
-                [chain addObject:running];
-                break;
+            if([rk isKindOfClass:NSString.class]&&[rk isEqualToString:key]) {
+                [used addObject:item];[chain addObject:item];break;
             }
         }
     }
     for(NSInteger i=(NSInteger)live.count-1;i>=0;i--) {
         NSDictionary *running=live[(NSUInteger)i];
-        NSDictionary *app=running[@"payload"];
-        NSString *rk=[app isKindOfClass:NSDictionary.class]?FMAppKey(app):nil;
-        if(rk.length && ![taken containsObject:rk]) { [taken addObject:rk]; [chain insertObject:running atIndex:0]; }
+        if([used containsObject:running]) continue;
+        [used addObject:running];
+        [chain insertObject:running atIndex:0];
     }
-    NSInteger chainUsed=MIN((NSInteger)chain.count,want);
-    // 弧序展开：最新（链头）放正中，链上后续交替右、左向外扩。
-    // ordered 就是弧数组（index 0 = 弧上端）：一次遍历直接归位，无洞。
-    NSMutableArray *items=[NSMutableArray arrayWithCapacity:chainUsed];
+    [ordered addObjectsFromArray:chain];
+    // 3) 其余按抽屉列表顺序垫底（外圈也从这里按顺序取）。
+    for(NSDictionary *item in idle) {
+        if([used containsObject:item]) continue;
+        [used addObject:item];
+        [ordered addObject:item];
+    }
+    // 弧序展开：ordered[0]（收藏头/最近）放正中，后续交替右、左向外扩。
+    // v1.3.7 的折回保留：偶数槽位右侧放不下折回左端，奇数永不绕。
+    NSInteger chainUsed=MIN((NSInteger)ordered.count,want);
+    NSMutableArray *items=[NSMutableArray arrayWithCapacity:ordered.count];
     for(NSInteger i=0;i<chainUsed;i++) [items addObject:[NSNull null]];
     {
         NSInteger centre=chainUsed/2;
         for(NSInteger i=0;i<chainUsed;i++) {
-            // v1.3.7 修复：偶数链长（4/6/8 个图标）时右侧最后一项按老公式会算出
-            // 越界槽位，1.3.6 把它硬 clamp 回链尾——撞掉次新那一项（应用丢失、
-            // 顺序错乱）。改为折回：偏移用「距离中点的步数」表示，右侧放不下就
-            // 绕到左侧最外端（数学上恰是该时刻唯一空位）；奇数链长永远不会绕。
             NSInteger steps=(i+1)/2;                        // 离中心的距离
             NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps); // 次新向右、再次向左
             NSInteger slot=centre+offset;
             while(slot<0) slot+=chainUsed;                  // 右溢出折回左端
             while(slot>=chainUsed) slot-=chainUsed;
-            items[(NSUInteger)slot]=chain[(NSUInteger)i];
+            items[(NSUInteger)slot]=ordered[(NSUInteger)i];
         }
     }
-    // 剩余名额：MRU 链不够 want 时，按抽屉列表顺序从两端补。
-    {
-        NSMutableArray<NSDictionary *> *rest=[NSMutableArray array];
-        for(NSDictionary *item in idle) {
-            BOOL inChain=NO;
-            for(NSDictionary *used in chain) if(used==item) { inChain=YES; break; }
-            if(!inChain) [rest addObject:item];
-        }
-        while((NSInteger)items.count<want && rest.count) [items insertObject:rest.firstObject atIndex:0],[rest removeObjectAtIndex:0];
-        while((NSInteger)items.count<want && rest.count) [items addObject:rest.lastObject],[rest removeLastObject];
-    }
-    // v1.3.4: 第二圈。开关关着就到此为止（单圈）。开着时内圈消费剩下的 idle
-    // 整体标 @"ring" 上外圈：收藏优先、其余按抽屉列表顺序（idle 本来就是
-    // installedApps 顺序，把收藏提到前面），跳过内圈已有的（seen 已保证）。
+    // v1.3.4: 第二圈。开关关着就到此为止（单圈）。
+    // v1.3.18.24: 外圈直接接在内圈后面从 ordered 取——内圈用掉的条目在外圈
+    // 不可能再出现（旧版重新遍历 idle，内圈应用会原样再上外圈 → 重复 bug）。
+    // 外圈同样是「居中向两边」：正中放剩下的里面最近的，越远越旧。收藏只占
+    // 内圈槽位，不上外圈。
     // 外圈数量恒 ≥ 内圈+2：用户调小内圈时外圈跟着收，但永远比内圈多。
     // v1.3.12: 数量三态——自动（0，默认）：铺到和内圈一样的疏密度
     // （外圈弧长约 1.5 倍、图标同大小 → 外圈 ≈ 内圈×1.6：5→8、6→10、
@@ -131,26 +133,22 @@
         else
             outerCount=(NSInteger)Clamp((CGFloat)outerPref,6,14);
         outerCount=MAX(outerCount,want+2);
+        NSInteger outerUsed=MIN((NSInteger)ordered.count-chainUsed,outerCount);
         NSMutableArray *outer=[NSMutableArray array];
-        // 收藏优先：抽屉里手动收藏的应用提到外圈最前（最显眼位置）。
-        NSArray<NSString *> *pins=[self favorites];
-        if(pins.count) {
-            for(NSDictionary *item in idle) {
-                if((NSInteger)outer.count>=outerCount) break;
-                NSDictionary *app=item[@"payload"];
-                if(![app isKindOfClass:NSDictionary.class]) continue;
-                NSString *key=FMAppKey(app);
-                if(key.length && ([pins containsObject:key] || [pins containsObject:app[@"path"]]))
-                    [outer addObject:item];
+        for(NSInteger i=0;i<outerUsed;i++) [outer addObject:[NSNull null]];
+        {
+            NSInteger centre=outerUsed/2;
+            for(NSInteger i=0;i<outerUsed;i++) {
+                NSInteger steps=(i+1)/2;
+                NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps);
+                NSInteger slot=centre+offset;
+                while(slot<0) slot+=outerUsed;
+                while(slot>=outerUsed) slot-=outerUsed;
+                outer[(NSUInteger)slot]=ordered[(NSUInteger)(chainUsed+i)];
             }
         }
-        // 其余按抽屉列表顺序补足。
-        for(NSDictionary *item in idle) {
-            if((NSInteger)outer.count>=outerCount) break;
-            if([outer containsObject:item]) continue;
-            [outer addObject:item];
-        }
-        // 标记并追加：外圈条目带 @"ring":@YES，LCOrbitWheel 按此上第二圈。
+        // 标记并追加：外圈条目带 @"ring":@YES，LCOrbitWheel 按此上第二圈
+        // （数组顺序 = 弧上端到下端，正中即数组中点）。
         for(NSDictionary *item in outer) {
             NSMutableDictionary *tagged=[item mutableCopy];
             tagged[@"ring"]=@YES;

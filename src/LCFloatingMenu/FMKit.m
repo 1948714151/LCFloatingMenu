@@ -206,7 +206,8 @@ void FMRememberOpenedApp(NSDictionary *app) {
 // 轮盘激活走 activateWheelTask → launchPath，从来进不了那条链。
 // 后台全部划掉后 runningTasks 为空，轮盘靠这份记忆按「最近打开居中、
 // 依次向两边排开」恢复划掉前的顺序（MRU 顺序就是当初的打开顺序）。
-// 上限 12：轮盘最多 8 个应用，记忆留些余量即可。
+// v1.3.18.24: 上限 12 → 24——双圈最多 9+14=23 个槽位都要按 MRU 排，
+// 记忆得盖得住整张轮盘，留些余量即可。
 void FMRememberWheelApp(NSDictionary *task) {
     if(![task isKindOfClass:NSDictionary.class] || [task[@"builtin"] boolValue]) return;
     NSString *key=FMAppKey(task);
@@ -216,7 +217,7 @@ void FMRememberWheelApp(NSDictionary *task) {
     if([previous.firstObject isEqualToString:key]) return;
     NSMutableArray<NSString *> *recent=[NSMutableArray arrayWithObject:key];
     for(id item in previous) {
-        if([item isKindOfClass:NSString.class] && ![item isEqualToString:key] && recent.count<12)
+        if([item isKindOfClass:NSString.class] && ![item isEqualToString:key] && recent.count<24)
             [recent addObject:item];
     }
     SetPref(@"wheelRecentKeys",recent);
