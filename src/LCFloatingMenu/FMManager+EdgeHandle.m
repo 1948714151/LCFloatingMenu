@@ -221,11 +221,18 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         self.isOpen=NO;
         [self removePanel];
     }
-    if(_edgeHandleHandle && CGSizeEqualToSize(_edgeHandleBuiltSize,host.bounds.size)) return;
+    // v1.3.18.27: 幂等守卫从「只看尺寸」改成「尺寸 + 主题签名」。把手的描边、
+    // 胶囊渐变、投影、玻璃都是建造时按当时的日/夜和主题色画死的，切换日间/夜间
+    // 模式（含跟随系统自动切换）只触发 draw 不拆旧，撞在旧守卫上就永远是老颜色。
+    // 签名 = 日/夜 + 主题色 hex，覆盖切模式、跟随系统切换、换主题色三个入口。
+    NSString *theme=[NSString stringWithFormat:@"%@|%@",FMMenuDark()?@"D":@"L",FMHex(FMAccent())?:@""];
+    if(_edgeHandleHandle && CGSizeEqualToSize(_edgeHandleBuiltSize,host.bounds.size) &&
+       [_edgeHandleBuiltTheme isEqualToString:theme]) return;
     // 手指还按着（拉动或挪位）或转盘正开着：把手必须留在原地，等手势结束 draw 再来。
     if(_edgeHandleIntent!=0 || _wheelActive) return;
     [self teardownEdgeHandle];
     _edgeHandleBuiltSize=host.bounds.size;
+    _edgeHandleBuiltTheme=[theme copy];
 
     BOOL left=[self edgeHandleLeft];
     // 热区视图：命中范围由 FMEdgeHandleHitView.pointInside: 按胶囊实际形状
@@ -276,6 +283,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     [_edgeHandleHandle removeFromSuperview];
     _edgeHandleHandle=nil;
     _edgeHandleBuiltSize=CGSizeZero;
+    _edgeHandleBuiltTheme=nil;
     _edgeHandleIntent=0;
     _edgeHandleFaded=NO;
     [self edgeHandleCancelFade];

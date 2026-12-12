@@ -213,6 +213,10 @@ extern const CGFloat FMEdgeHandleHitHeight;
     // skip rebuilds; pulledInward serves the direct-home release.
     UIView *_edgeHandleHandle;
     CGSize _edgeHandleBuiltSize;
+    // v1.3.18.27: 建造时的主题签名（日/夜 + 主题色 hex）。把手颜色是建造时
+    // 一次性画死的，换日/夜模式或换主题色时尺寸没变，旧幂等守卫直接跳过重建，
+    // 把手就停在旧颜色；签名变了才拆旧重建。
+    NSString *_edgeHandleBuiltTheme;
     NSInteger _edgeHandleIntent;
     CGPoint _edgeHandleStartCenter;
     CGFloat _edgeHandlePulledInward;
