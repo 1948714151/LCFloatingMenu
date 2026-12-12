@@ -1,0 +1,13 @@
+fix(tests): 修复 run-jit-favorites-tests.sh 的代码提取（旧布局标记失效）
+
+脚本按早期布局从 LCFloatingMenu.m 提取 visibleApps/favorites/pinApp，但方法
+早已搬进 FMManager+Apps.m，index() 直接抛异常，脚本根本跑不起来；尾标记
+promoteApp: 也早在 v1.3.2 被删。本次同步到现行布局：
+
+- 提取源改 FMManager+Apps.m，pinApp 段尾标记改 invalidatePendingLaunch
+  （覆盖 pinApp: + toggleFavoriteForApp: + removeFavorite: 纯偏好逻辑）；
+- FMAppKey 不再是 LCFloatingMenu.m 的 static 函数，改从 FMKit.m 取真实定义行；
+- 边界桩补 updateFavoriteViewsForApp:favored:（收藏的 UIKit 更新不参与提取）。
+
+已用本机 Python 干跑验证三段提取命中、花括号平衡、提取段零 UIKit 依赖；
+macOS 上的 xcrun 编译运行仍需在 Mac 上执行验证。
