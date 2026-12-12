@@ -140,6 +140,23 @@
             return [a[@"title"] localizedStandardCompare:b[@"title"]];
         }];
     }
+    // v1.3.18.30: 收藏置顶——稳定分块把勾选的应用连着排到最前（收藏块），未收藏的
+    // 跟在后面，两块内部都保持上面排好的相对顺序。所以轮盘收藏固定位和抽屉顶部
+    // 收藏条的先后完全不变，只是管理应用/抽屉里勾选的不再散着。
+    NSArray<NSString *> *pins=[self favorites];
+    if(pins.count) {
+        NSSet<NSString *> *pinSet=[NSSet setWithArray:pins];
+        NSMutableArray *favored=[NSMutableArray arrayWithCapacity:pins.count];
+        NSMutableArray *rest=[NSMutableArray arrayWithCapacity:found.count];
+        for(NSDictionary *app in found) {
+            NSString *key=FMAppKey(app);
+            NSString *path=[app[@"path"] isKindOfClass:NSString.class]?app[@"path"]:nil;
+            BOOL fav=(key&&[pinSet containsObject:key])||(path&&[pinSet containsObject:path]);
+            [(fav?favored:rest) addObject:app];
+        }
+        [favored addObjectsFromArray:rest];
+        return favored;
+    }
     return found;
 }
 // 记录当前活跃页面状态：若处于子 App 则记录该 App；若处于 LiveContainer 主页则记录 @"ui"
@@ -189,11 +206,16 @@
     NSMutableSet<NSValue *> *current=[[NSMutableSet alloc] initWithCapacity:apps.count];
     NSMutableDictionary<NSString *,NSNumber *> *recentRank=[NSMutableDictionary dictionaryWithCapacity:recent.count];
     NSMutableDictionary<NSValue *,NSNumber *> *manualRank=[NSMutableDictionary dictionaryWithCapacity:apps.count];
+    NSMutableSet<NSValue *> *favored=[NSMutableSet setWithCapacity:apps.count];
+    NSSet<NSString *> *pinSet=[NSSet setWithArray:[self favorites]];
     for(NSUInteger i=0;i<apps.count;i++) {
         NSDictionary *app=apps[i];
         if([LCOrbitGuestService isCurrentGuest:app])
             [current addObject:[NSValue valueWithPointer:(__bridge const void *)app]];
         NSString *key=FMAppKey(app);
+        NSString *path=[app[@"path"] isKindOfClass:NSString.class]?app[@"path"]:nil;
+        if((key&&[pinSet containsObject:key])||(path&&[pinSet containsObject:path]))
+            [favored addObject:[NSValue valueWithPointer:(__bridge const void *)app]];
         if(key && !recentRank[key]) {
             NSUInteger recentIndex=[recent indexOfObject:key];
             if(recentIndex!=NSNotFound) recentRank[key]=@(recentIndex);
@@ -201,6 +223,11 @@
         manualRank[[NSValue valueWithPointer:(__bridge const void *)app]]=@(i);
     }
     [sorted sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b) {
+        // v1.3.18.30: 收藏置顶优先于「最近使用排前面」和隐藏分组——抽屉里勾选的也
+        // 连着排最前，块内再按当前/最近/手动顺序。
+        BOOL favA=[favored containsObject:[NSValue valueWithPointer:(__bridge const void *)a]];
+        BOOL favB=[favored containsObject:[NSValue valueWithPointer:(__bridge const void *)b]];
+        if(favA!=favB) return favA?NSOrderedAscending:NSOrderedDescending;
         BOOL hiddenA=[a[@"hidden"] boolValue];
         BOOL hiddenB=[b[@"hidden"] boolValue];
         if(hiddenA!=hiddenB) return hiddenA?NSOrderedDescending:NSOrderedAscending;
@@ -711,7 +738,68 @@
             [self configureSelection:(UIButton *)sub app:app favored:favored];
         break;
     }
+    [self placeToggledAppAtFavoredBoundary:app];
     if(self.isOpen && self.panel) [self requestAppsRefresh];
+}
+// ---- v1.3.18.30: 收藏置顶（勾选连成一片排最前）----
+// 收藏/取消后把被点的应用挪到「除它以外最后一个收藏」的后面（没有其他收藏就放
+// 最前）：新收藏落收藏块末尾（不动第 1 个收藏的正中槽位），取消收藏贴在收藏块后面
+// 第一个。然后把菜单顺序落盘，管理应用的行挪到新位置——只挪行、不重建设置页，
+// 保持 1.3.18.28 的秒响应。
+- (void)placeToggledAppAtFavoredBoundary:(NSDictionary *)app {
+    NSString *key=FMAppKey(app);
+    if(!key.length) return;
+    NSMutableArray<NSDictionary *> *target=[[self visibleApps] mutableCopy];  // 已按收藏置顶分块
+    NSUInteger found=NSNotFound;
+    for(NSUInteger i=0;i<target.count;i++)
+        if([FMAppKey(target[i]) isEqualToString:key]) { found=i; break; }
+    if(found==NSNotFound) return;
+    NSDictionary *moving=target[found];
+    [target removeObjectAtIndex:found];
+    NSSet<NSString *> *pinSet=[NSSet setWithArray:[self favorites]];
+    NSUInteger insert=0;
+    for(NSUInteger i=0;i<target.count;i++) {
+        NSDictionary *item=target[i];
+        NSString *k=FMAppKey(item);
+        NSString *p=[item[@"path"] isKindOfClass:NSString.class]?item[@"path"]:nil;
+        if((k&&[pinSet containsObject:k])||(p&&[pinSet containsObject:p])) insert=i+1;
+    }
+    [target insertObject:moving atIndex:insert];
+    NSMutableArray<NSString *> *order=[NSMutableArray arrayWithCapacity:target.count];
+    for(NSDictionary *item in target) [order addObject:FMAppKey(item)];
+    SetPref(@"menuOrder",order);
+    [self snapManageRowsToItems:target animated:YES];
+}
+// 把管理应用的行按 items 顺序摆进组里：在位的行不动，只挪错位的（通常一行）。
+// 拖拽落点跨界后的归组由 visibleApps 的收藏置顶分块 + 拖完的设置页重建自动完成，
+// 这里只服务点击收藏这条秒响应路径。
+- (void)snapManageRowsToItems:(NSArray<NSDictionary *> *)items animated:(BOOL)animated {
+    if(!self.manageRows.count) return;
+    UIStackView *group=(UIStackView *)self.manageRows.firstObject.superview;
+    if(![group isKindOfClass:UIStackView.class]) return;
+    NSMutableDictionary<NSString *,UIView *> *rowByKey=[NSMutableDictionary dictionaryWithCapacity:self.manageRows.count];
+    for(UIView *row in self.manageRows) {
+        NSDictionary *rowApp=objc_getAssociatedObject(row,@selector(sortDrag:));
+        NSString *rowKey=FMAppKey(rowApp);
+        if(rowKey) rowByKey[rowKey]=row;
+    }
+    NSMutableArray<UIView *> *targetRows=[NSMutableArray arrayWithCapacity:items.count];
+    for(NSDictionary *item in items) {
+        UIView *row=rowByKey[FMAppKey(item)];
+        if(row) [targetRows addObject:row];
+    }
+    BOOL moved=NO;
+    for(NSUInteger i=0;i<targetRows.count;i++) {
+        if([group.arrangedSubviews indexOfObjectIdenticalTo:targetRows[i]]==i) continue;
+        [group insertArrangedSubview:targetRows[i] atIndex:i];
+        moved=YES;
+    }
+    self.manageRows=[[NSMutableArray alloc] initWithArray:group.arrangedSubviews];
+    if(!moved || !animated) return;
+    [group layoutIfNeeded];
+    [UIView animateWithDuration:.23 delay:0
+        options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionCurveEaseInOut
+        animations:^{ [group layoutIfNeeded]; } completion:nil];
 }
 // 收藏圆圈的图标和无障碍状态统一在这里画：建行时和点击后原地换图标共用一套。
 - (void)configureSelection:(UIButton *)selection app:(NSDictionary *)app favored:(BOOL)favored {

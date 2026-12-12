@@ -788,7 +788,7 @@
 - (void)managePage:(UIStackView*)stack {
     // v1.3.18.28: 说明去掉「右侧开关控制离开 LC 自动画中画」——那个开关是上游遗留，
     // 本插件从未实现过，纯误导。顺带整行轻触就能收藏（原来是只有左侧圆圈可点）。
-    [self section:@"应用列表" sub:@"轻触整行收藏/取消 · 长按整行排序" in:stack];
+    [self section:@"应用列表" sub:@"轻触整行收藏/取消（勾选自动排最前） · 长按整行排序" in:stack];
     NSArray<NSDictionary*> *apps=[self visibleApps];
     NSArray<NSString *> *pins=[self favorites];
     self.manageRows=[NSMutableArray arrayWithCapacity:apps.count];

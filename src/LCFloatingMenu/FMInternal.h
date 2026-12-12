@@ -459,6 +459,9 @@ extern const CGFloat FMEdgeHandleHitHeight;
 - (void)updateFavoriteViewsForApp:(NSDictionary *)app favored:(BOOL)favored;
 - (void)configureSelection:(UIButton *)selection app:(NSDictionary *)app favored:(BOOL)favored;
 - (void)manageRowTap:(UITapGestureRecognizer *)tap;
+// v1.3.18.30: 收藏置顶——勾选/取消后把应用挪到收藏块边界、落盘并挪行。
+- (void)placeToggledAppAtFavoredBoundary:(NSDictionary *)app;
+- (void)snapManageRowsToItems:(NSArray<NSDictionary *> *)items animated:(BOOL)animated;
 - (void)removeFavorite:(UIControl *)button;
 // v1.3.2: promoteApp: 声明已随实现删除（排序由 sortDrag 接管）。
 - (void)sortDrag:(UILongPressGestureRecognizer *)gesture;
