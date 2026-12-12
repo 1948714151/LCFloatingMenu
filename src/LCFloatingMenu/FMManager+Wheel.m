@@ -52,7 +52,11 @@
     // 正中、第 2、3 个在两侧交替往外，位置不随最近使用变动（肌肉记忆，闭眼
     // 可点）；v1.3.18.25 起收藏顺序 = 应用列表（管理应用拖拽）序。最近使用的
     // 填收藏块外侧，越近越靠里。没收藏就整圈按 MRU 排（和旧版「最近居中」
-    // 一致）。收藏多于内圈槽位时只认前 want 个，多的当普通应用。
+    // 一致）。
+    // v1.3.18.26: 收藏全部固定——不再只认内圈槽位数，多出来的收藏按列表序
+    // 继续往第二圈铺（外圈正中=第 want+1 个收藏，再交替往外），普通应用
+    // （MRU+抽屉序）排在所有收藏后面。收藏比总槽位还多时只显示前总槽数个
+    // （收藏永远优先于普通应用占位）。
     id stored=[HostDefaults() objectForKey:Pref(@"wheelRecentKeys")];
     NSArray *memory=[stored isKindOfClass:NSArray.class]?stored:@[];
     // 统一池（live 在前），条目指针唯一；used 记录已落位的，后面不再取。
@@ -60,10 +64,10 @@
     [pool addObjectsFromArray:idle];
     NSMutableArray *ordered=[NSMutableArray array];
     NSMutableSet *used=[NSMutableSet set];
-    // 1) 收藏固定位：按应用列表顺序（favoritesInListOrder）取前 want 个能找到的
-    //    （对不上（已卸载）就跳过）。v1.3.18.25 起和抽屉顶部收藏条同序。
+    // 1) 收藏固定位：按应用列表顺序（favoritesInListOrder）全部进 ordered，
+    //    对不上（已卸载）就跳过。内圈装得下就全在内圈，装不下的按列表序接着
+    //    铺进外圈固定位（v1.3.18.26：收藏全固定，不再只认内圈槽位数）。
     for(NSString *pin in [self favoritesInListOrder]) {
-        if((NSInteger)ordered.count>=want) break;
         if(![pin isKindOfClass:NSString.class]||!pin.length) continue;
         for(NSDictionary *item in pool) {
             NSDictionary *app=item[@"payload"];
@@ -121,8 +125,9 @@
     // v1.3.4: 第二圈。开关关着就到此为止（单圈）。
     // v1.3.18.24: 外圈直接接在内圈后面从 ordered 取——内圈用掉的条目在外圈
     // 不可能再出现（旧版重新遍历 idle，内圈应用会原样再上外圈 → 重复 bug）。
-    // 外圈同样是「居中向两边」：正中放剩下的里面最近的，越远越旧。收藏只占
-    // 内圈槽位，不上外圈。
+    // 外圈同样是「居中向两边」：正中放剩下的里面最靠前的，越远越靠后。
+    // v1.3.18.26: 收藏超出内圈的部分就是「剩下的里面最靠前的」——外圈正中 =
+    // 第 want+1 个收藏，再按列表序交替往外铺完收藏，然后才轮到 MRU/抽屉序。
     // 外圈数量恒 ≥ 内圈+2：用户调小内圈时外圈跟着收，但永远比内圈多。
     // v1.3.12: 数量三态——自动（0，默认）：铺到和内圈一样的疏密度
     // （外圈弧长约 1.5 倍、图标同大小 → 外圈 ≈ 内圈×1.6：5→8、6→10、
