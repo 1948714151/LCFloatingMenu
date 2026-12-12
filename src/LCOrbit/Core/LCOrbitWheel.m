@@ -622,6 +622,12 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     if(count <= 1) return self.baseAngle;
     CGFloat half = self.halfAngle;
     CGFloat t = (CGFloat)ordinal / (CGFloat)(count - 1);
+    // v1.3.18.29: 朝向归一。baseAngle=π（转盘在右半屏、朝左展开）时同一个 t
+    // 会把弧的上下两端对调（cos 以 π 对称、sin 反号）：x 不变、y 镜像，
+    // 序号 0 反而落到屏幕下端，"数组顺序 = 弧上端到下端"的约定在右把手设备上
+    // 整个被镜像。这里在右朝向把 t 反转，序号 0 永远落在屏幕上端，左右把手
+    // 看到的排布方向一致；x 坐标不受影响（cos(π±δ) 相等）。
+    if(self.facingLeft) t = 1.0f - t;
     return self.baseAngle - half + t * (half * 2);
 }
 
@@ -643,6 +649,7 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
                                self.center.y + sin(self.baseAngle) * self.radius * self.outerScale);
         }
         CGFloat t = (CGFloat)[self outerOrdinalForIndex:index] / (CGFloat)(self.outerArcCount - 1);
+        if(self.facingLeft) t = 1.0f - t;   // v1.3.18.29: 与内圈同一套朝向归一
         CGFloat angle = self.baseAngle - self.outerHalfAngle + t * (self.outerHalfAngle * 2);
         return CGPointMake(self.center.x + cos(angle) * self.radius * self.outerScale * self.belly,
                            self.center.y + sin(angle) * self.radius * self.outerScale);

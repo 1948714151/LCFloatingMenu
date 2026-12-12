@@ -49,7 +49,7 @@
     // v1.3.18.24 重写排位：整条顺序 = 收藏（固定位）→ 最近使用（MRU）→ 其余
     // （抽屉顺序）。内圈取前 want 个、外圈取接下来的 outerCount 个，都是
     // 「居中向两边」铺弧。收藏固定占内圈最靠里的槽位：列表序第 1 个收藏永远
-    // 正中、第 2、3 个在两侧交替往外，位置不随最近使用变动（肌肉记忆，闭眼
+    // 正中、第 2、3 个在两侧交替往外（v1.3.18.29 屏幕口径：先正中下方、后上方，两种把手方向一致），位置不随最近使用变动（肌肉记忆，闭眼
     // 可点）；v1.3.18.25 起收藏顺序 = 应用列表（管理应用拖拽）序。最近使用的
     // 填收藏块外侧，越近越靠里。没收藏就整圈按 MRU 排（和旧版「最近居中」
     // 一致）。
@@ -106,8 +106,9 @@
         [used addObject:item];
         [ordered addObject:item];
     }
-    // 弧序展开：ordered[0]（收藏头/最近）放正中，后续交替右、左向外扩。
-    // v1.3.7 的折回保留：偶数槽位右侧放不下折回左端，奇数永不绕。
+    // 弧序展开：ordered[0]（收藏头/最近）放正中，后续先下、后上交替向外扩
+    //（slot+1 侧渲染在正中下方；LCOrbitWheel v1.3.18.29 已统一左右把手的上下方向）。
+    // v1.3.7 的折回保留：一侧放不下折回另一端，奇数永不绕。
     NSInteger chainUsed=MIN((NSInteger)ordered.count,want);
     NSMutableArray *items=[NSMutableArray arrayWithCapacity:ordered.count];
     for(NSInteger i=0;i<chainUsed;i++) [items addObject:[NSNull null]];
@@ -115,9 +116,9 @@
         NSInteger centre=chainUsed/2;
         for(NSInteger i=0;i<chainUsed;i++) {
             NSInteger steps=(i+1)/2;                        // 离中心的距离
-            NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps); // 次新向右、再次向左
+            NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps); // 次新向下、再次向上（v1.3.18.29 屏幕口径）
             NSInteger slot=centre+offset;
-            while(slot<0) slot+=chainUsed;                  // 右溢出折回左端
+            while(slot<0) slot+=chainUsed;                  // 溢出折回另一端
             while(slot>=chainUsed) slot-=chainUsed;
             items[(NSUInteger)slot]=ordered[(NSUInteger)i];
         }
@@ -155,7 +156,7 @@
             }
         }
         // 标记并追加：外圈条目带 @"ring":@YES，LCOrbitWheel 按此上第二圈
-        // （数组顺序 = 弧上端到下端，正中即数组中点）。
+        // （数组顺序 = 弧上端到下端，正中即数组中点；v1.3.18.29 起两种朝向都成立）。
         for(NSDictionary *item in outer) {
             NSMutableDictionary *tagged=[item mutableCopy];
             tagged[@"ring"]=@YES;
