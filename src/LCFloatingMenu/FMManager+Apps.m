@@ -648,22 +648,31 @@
     }
 }
 
+// v1.3.18.28: 收藏点击拆两段。pinApp: + toggleFavoriteForApp: 只碰偏好（刻意不碰
+// UIKit，macOS 的 run-jit-favorites-tests.sh 提取这一段做行为测试），UI 更新全部收到
+// updateFavoriteViewsForApp:favored:。原来点击一次就 refreshUI 全量重建设置页，
+// 应用多时每点一下重画全部行的图标，明显卡顿；现在只原地换被点行的圆圈。
 - (void)pinApp:(UIControl *)button {
-    NSDictionary *app=objc_getAssociatedObject(button,@selector(pinApp:));
+    [self toggleFavoriteForApp:objc_getAssociatedObject(button,@selector(pinApp:))];
+}
+- (void)toggleFavoriteForApp:(NSDictionary *)app {
     NSString *path=FMAppKey(app);
     if(!path.length) return;
     NSMutableArray *pins=[[self favorites] mutableCopy];
+    BOOL favored;
     if([pins containsObject:path] || [pins containsObject:app[@"path"]]) {
         [pins removeObject:path];[pins removeObject:app[@"path"]];
+        favored=NO;
     }
     else {
         // v1.3.18.25: 收藏数量不限（原来是第 5 个弹「常用应用已满」被拒）。多出来的
         // 收藏照常生效：抽屉顶部收藏条只显示列表序最靠前的 4 个，轮盘固定位只认内圈
         // 槽位数（多的按普通应用排），都不影响继续收藏。
         [pins addObject:path];
+        favored=YES;
     }
     SetPref(@"favoritePaths",pins);
-    [self refreshUI];
+    [self updateFavoriteViewsForApp:app favored:favored];
 }
 - (void)removeFavorite:(UIControl *)button {
     NSString *key=objc_getAssociatedObject(button,@selector(removeFavorite:));
@@ -678,6 +687,67 @@
 - (void)invalidatePendingLaunch {
     self.launchGeneration++;
     self.launchPending=NO;
+}
+// ---- v1.3.18.28: 收藏的 UIKit 层（整行轻触 + 原地换圆圈），不参与 macOS 行为测试提取 ----
+// 管理应用整行轻触 = 收藏/取消。原来只有左侧圆圈可点，点行内其他位置（图标、
+// 名称、右侧空白）全是死区，得瞄准小圆圈才行。
+- (void)manageRowTap:(UITapGestureRecognizer *)tap {
+    UIView *row=tap.view;
+    // 收藏圈是按钮，有自己的 TouchUpInside。按钮区域的触摸在这里直接跳过，否则
+    // 按钮和整行手势各触发一次 = 点了两次，收藏等于没切换。tap.cancelsTouchesInView
+    // 是 NO，按钮自己的点击照常送达。
+    UIView *hit=[row hitTest:[tap locationInView:row] withEvent:nil];
+    for(UIView *view=hit;view && view!=row;view=view.superview)
+        if([view isKindOfClass:UIControl.class]) return;
+    [self toggleFavoriteForApp:objc_getAssociatedObject(row,@selector(sortDrag:))];
+}
+// 收藏变化后的轻量 UI 刷新：只原地重画被点行的收藏圆圈，抽屉顶部收藏条按需轻刷。
+// 轮盘固定位是打开时现铺的、「未显示的收藏」分区只随不可见收藏变化，都不用动。
+- (void)updateFavoriteViewsForApp:(NSDictionary *)app favored:(BOOL)favored {
+    for(UIView *row in self.manageRows) {
+        if(objc_getAssociatedObject(row,@selector(sortDrag:))!=app) continue;
+        for(UIView *sub in row.subviews) if([sub isKindOfClass:UIControl.class] &&
+            objc_getAssociatedObject(sub,@selector(pinApp:)))
+            [self configureSelection:(UIButton *)sub app:app favored:favored];
+        break;
+    }
+    if(self.isOpen && self.panel) [self requestAppsRefresh];
+}
+// 收藏圆圈的图标和无障碍状态统一在这里画：建行时和点击后原地换图标共用一套。
+- (void)configureSelection:(UIButton *)selection app:(NSDictionary *)app favored:(BOOL)favored {
+    UIImageSymbolConfiguration *symConfig=[UIImageSymbolConfiguration
+        configurationWithPointSize:22 weight:UIImageSymbolWeightRegular];
+    UIColor *iosBlue=[UIColor systemBlueColor];
+    UIColor *iosGray;
+    if(@available(iOS 13.0, *)) {
+        iosGray=[UIColor systemGrayColor];
+    } else {
+        iosGray=[UIColor colorWithRed:142/255.0 green:142/255.0 blue:147/255.0 alpha:1.0];
+    }
+    if(favored) {
+        selection.tintColor=iosBlue;
+        UIImage *img=nil;
+        if(@available(iOS 15.0, *)) {
+            UIImageSymbolConfiguration *palette=[UIImageSymbolConfiguration
+                configurationWithPaletteColors:@[UIColor.whiteColor, iosBlue]];
+            img=[UIImage systemImageNamed:@"checkmark.circle.fill"
+                         withConfiguration:[symConfig configurationByApplyingConfiguration:palette]];
+        } else {
+            img=[[UIImage systemImageNamed:@"checkmark.circle.fill"
+                         withConfiguration:symConfig] imageWithTintColor:iosBlue renderingMode:UIImageRenderingModeAlwaysOriginal];
+        }
+        [selection setImage:[img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
+                   forState:UIControlStateNormal];
+    } else {
+        selection.tintColor=iosGray;
+        UIImage *img=[[UIImage systemImageNamed:@"circle"
+                     withConfiguration:symConfig] imageWithTintColor:iosGray renderingMode:UIImageRenderingModeAlwaysOriginal];
+        [selection setImage:img forState:UIControlStateNormal];
+    }
+    selection.accessibilityLabel=[NSString stringWithFormat:@"%@，%@",
+        app[@"title"]?:@"App",favored?@"已收藏，点击取消":@"未收藏，点击收藏"];
+    selection.accessibilityTraits=UIAccessibilityTraitButton|
+        (favored?UIAccessibilityTraitSelected:0);
 }
 - (void)launchApp:(NSDictionary *)app {
     NSUUID *dockToken=[LCOrbitTaskSwitcher dockLaunchTokenForApp:app];

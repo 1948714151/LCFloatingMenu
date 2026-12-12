@@ -452,6 +452,13 @@ extern const CGFloat FMEdgeHandleHitHeight;
 - (void)openDock;
 - (void)resetDockSettings;
 - (void)pinApp:(UIControl *)button;
+// v1.3.18.28: 收藏点击拆两段——toggleFavoriteForApp: 只做偏好逻辑（秒响应：不再
+// 每次全量重建设置页），updateFavoriteViewsForApp:/configureSelection:/manageRowTap:
+// 是 UIKit 层（整行轻触收藏、原地换圆圈）。
+- (void)toggleFavoriteForApp:(NSDictionary *)app;
+- (void)updateFavoriteViewsForApp:(NSDictionary *)app favored:(BOOL)favored;
+- (void)configureSelection:(UIButton *)selection app:(NSDictionary *)app favored:(BOOL)favored;
+- (void)manageRowTap:(UITapGestureRecognizer *)tap;
 - (void)removeFavorite:(UIControl *)button;
 // v1.3.2: promoteApp: 声明已随实现删除（排序由 sortDrag 接管）。
 - (void)sortDrag:(UILongPressGestureRecognizer *)gesture;

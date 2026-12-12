@@ -786,10 +786,9 @@
     SetPref(@"glassTint",@(0));SetPref(@"clearGlass",@NO);
 }
 - (void)managePage:(UIStackView*)stack {
-    BOOL hostUI=FMHostUI();
-    [self section:@"应用列表" sub:hostUI?
-        @"左侧圆圈收藏 · 长按整行排序 · 右侧开关控制离开 LC 自动画中画":
-        @"左侧圆圈收藏 · 长按整行排序" in:stack];
+    // v1.3.18.28: 说明去掉「右侧开关控制离开 LC 自动画中画」——那个开关是上游遗留，
+    // 本插件从未实现过，纯误导。顺带整行轻触就能收藏（原来是只有左侧圆圈可点）。
+    [self section:@"应用列表" sub:@"轻触整行收藏/取消 · 长按整行排序" in:stack];
     NSArray<NSDictionary*> *apps=[self visibleApps];
     NSArray<NSString *> *pins=[self favorites];
     self.manageRows=[NSMutableArray arrayWithCapacity:apps.count];
@@ -814,39 +813,8 @@
         BOOL favored=[pins containsObject:FMAppKey(app)] || [pins containsObject:app[@"path"]];
         UIButton *selection=[UIButton buttonWithType:UIButtonTypeCustom];
         selection.translatesAutoresizingMaskIntoConstraints=NO;
-        UIImageSymbolConfiguration *symConfig=[UIImageSymbolConfiguration
-            configurationWithPointSize:22 weight:UIImageSymbolWeightRegular];
-        UIColor *iosBlue=[UIColor systemBlueColor];
-        UIColor *iosGray;
-        if(@available(iOS 13.0, *)) {
-            iosGray=[UIColor systemGrayColor];
-        } else {
-            iosGray=[UIColor colorWithRed:142/255.0 green:142/255.0 blue:147/255.0 alpha:1.0];
-        }
-        if(favored) {
-            selection.tintColor=iosBlue;
-            UIImage *img=nil;
-            if(@available(iOS 15.0, *)) {
-                UIImageSymbolConfiguration *palette=[UIImageSymbolConfiguration
-                    configurationWithPaletteColors:@[UIColor.whiteColor, iosBlue]];
-                img=[UIImage systemImageNamed:@"checkmark.circle.fill"
-                             withConfiguration:[symConfig configurationByApplyingConfiguration:palette]];
-            } else {
-                img=[[UIImage systemImageNamed:@"checkmark.circle.fill"
-                             withConfiguration:symConfig] imageWithTintColor:iosBlue renderingMode:UIImageRenderingModeAlwaysOriginal];
-            }
-            [selection setImage:[img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]
-                       forState:UIControlStateNormal];
-        } else {
-            selection.tintColor=iosGray;
-            UIImage *img=[[UIImage systemImageNamed:@"circle"
-                         withConfiguration:symConfig] imageWithTintColor:iosGray renderingMode:UIImageRenderingModeAlwaysOriginal];
-            [selection setImage:img forState:UIControlStateNormal];
-        }
-        selection.accessibilityLabel=[NSString stringWithFormat:@"%@，%@",
-            app[@"title"]?:@"App",favored?@"已收藏，点击取消":@"未收藏，点击收藏"];
-        selection.accessibilityTraits=UIAccessibilityTraitButton|
-            (favored?UIAccessibilityTraitSelected:0);
+        // v1.3.18.28: 图标/无障碍状态统一走 configureSelection（点击后原地换图标复用）。
+        [self configureSelection:selection app:app favored:favored];
         objc_setAssociatedObject(selection,@selector(pinApp:),app,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [selection addTarget:self action:@selector(pinApp:) forControlEvents:UIControlEventTouchUpInside];
         [row addSubview:selection];
@@ -872,6 +840,12 @@
             [name.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
             [name.trailingAnchor constraintLessThanOrEqualToAnchor:row.trailingAnchor constant:-16]
         ]];
+        // v1.3.18.28: 整行轻触 = 收藏/取消。cancelsTouchesInView=NO：收藏圈按钮自己的
+        // 点击不被手势抢走（manageRowTap: 里会跳过按钮区域，防双触发）。
+        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc]
+            initWithTarget:self action:@selector(manageRowTap:)];
+        tap.cancelsTouchesInView=NO;
+        [row addGestureRecognizer:tap];
         UILongPressGestureRecognizer *drag=[[UILongPressGestureRecognizer alloc]
             initWithTarget:self action:@selector(sortDrag:)];
         drag.minimumPressDuration=.35;

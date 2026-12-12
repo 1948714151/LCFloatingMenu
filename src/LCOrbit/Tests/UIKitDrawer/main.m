@@ -56,7 +56,6 @@
 - (void)multitaskPresentationChanged:(UISegmentedControl *)control;
 - (void)closeTaskFromButton:(UIControl *)sender;
 - (void)closeMultitaskGuest;
-- (void)automaticPiPChanged:(UISwitch *)control;
 - (void)sortDrag:(UILongPressGestureRecognizer *)gesture;
 - (void)pan:(UIPanGestureRecognizer *)gesture;
 - (void)sliderChanged:(UISlider *)slider;
@@ -146,9 +145,6 @@ static CGFloat AdaptiveIconSize;
     return YES;
 }
 @end
-static NSMutableDictionary *AutoPiPStates;
-static NSDictionary *LastAutoPiPTarget;
-static BOOL RejectAutoPiP;
 static BOOL RejectPresentation;
 static UIAlertController *CapturedAlert;
 static NSUInteger UpdatePromptPresentations,DownloadResumes,UpdateInstalls,UpdateRestartAttempts;
@@ -270,15 +266,6 @@ static void SwapInstance(Class c,SEL a,SEL b) { method_exchangeImplementations(c
 }
 + (BOOL)fixtureCurrent:(NSDictionary *)app { return FixtureCurrent && [app[@"identity"] isEqual:FixtureApps.firstObject[@"identity"]]; }
 + (BOOL)fixtureClose:(NSDictionary *)app error:(NSError **)error { CloseCount++;return YES; }
-+ (BOOL)fixtureAutoPiP:(NSDictionary *)app { return [AutoPiPStates[app[@"identity"]] boolValue]; }
-+ (BOOL)fixtureSetAutoPiP:(BOOL)enabled forGuest:(NSDictionary *)app error:(NSError **)error {
-    if(RejectAutoPiP) {
-        if(error) *error=[NSError errorWithDomain:@"DrawerFixture" code:1
-            userInfo:@{NSLocalizedDescriptionKey:@"Fixture configuration write rejected"}];
-        return NO;
-    }
-    LastAutoPiPTarget=app;AutoPiPStates[app[@"identity"]]=@(enabled);return YES;
-}
 @end
 @interface LCOrbitHost (DrawerFixture) @end
 @implementation LCOrbitHost (DrawerFixture)
@@ -1776,62 +1763,49 @@ static void RunTests(void) {
     CGSize settingsSize=[autoStack systemLayoutSizeFittingSize:CGSizeMake(360,UILayoutFittingCompressedSize.height)
         withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     autoStack.frame=(CGRect){autoStack.frame.origin,settingsSize};[autoStack layoutIfNeeded];
-    NSMutableArray<UISwitch *> *autoControls=[NSMutableArray array];BOOL labelsFit=YES;
-    for(UIView *view in Views(autoStack)) if([view isKindOfClass:UISwitch.class] &&
-        [[(UISwitch *)view actionsForTarget:autoSettings forControlEvent:UIControlEventValueChanged]
-            containsObject:@"automaticPiPChanged:"]) {
-        UISwitch *control=(UISwitch *)view;[autoControls addObject:control];
-        for(UIView *sibling in control.superview.subviews) if([sibling isKindOfClass:UILabel.class])
-            labelsFit &= CGRectGetMaxX(sibling.frame)<=CGRectGetMinX(control.frame)-9.99;
-    }
-    Check(@"auto-pip-real-apps-only",autoControls.count==2 && labelsFit,
-          @{@"switchCount":@(autoControls.count),@"longNameDoesNotOverlap":@(labelsFit)});
-    NSUInteger titleCount=0;BOOL unified=autoControls.count==2;
+    // v1.3.18.28: 自动画中画开关是上游遗留（本插件从未实现过），开关和它的用例一并
+    // 清掉。应用管理的行改用 sortDrag: 关联对象（行上存的应用 dict）锚定；每行应带
+    // 整行轻触手势（manageRowTap:）和收藏圈按钮，两者的 target 必须是同一个应用。
+    NSMutableArray<UIView *> *appRows=[NSMutableArray array];
+    for(UIView *view in Views(autoStack))
+        if(objc_getAssociatedObject(view,@selector(sortDrag:))) [appRows addObject:view];
+    NSUInteger titleCount=0;
     for(UIView *view in Views(autoStack)) if([view isKindOfClass:UILabel.class] &&
         [((UILabel *)view).text isEqual:longName[@"title"]]) titleCount++;
-    for(UISwitch *control in autoControls) {
-        NSDictionary *target=objc_getAssociatedObject(control,@selector(automaticPiPChanged:));
-        BOOL pinFound=NO,dragFound=objc_getAssociatedObject(control.superview,@selector(sortDrag:))==target;
-        for(UIView *sibling in control.superview.subviews) {
+    BOOL unified=YES,rowTaps=YES;
+    for(UIView *row in appRows) {
+        NSDictionary *target=objc_getAssociatedObject(row,@selector(sortDrag:));
+        BOOL pinFound=NO,tapFound=NO;
+        for(UIGestureRecognizer *gesture in row.gestureRecognizers)
+            tapFound |= [gesture isKindOfClass:UITapGestureRecognizer.class];
+        for(UIView *sibling in row.subviews) {
             if([sibling isKindOfClass:UIControl.class] &&
                [[(UIControl *)sibling actionsForTarget:autoSettings forControlEvent:UIControlEventTouchUpInside]
                    containsObject:@"pinApp:"])
                 pinFound=objc_getAssociatedObject(sibling,@selector(pinApp:))==target;
-            if(objc_getAssociatedObject(sibling,@selector(sortDrag:)))
-                dragFound=objc_getAssociatedObject(sibling,@selector(sortDrag:))==target;
         }
-        unified &= pinFound && dragFound;
+        unified &= pinFound;
+        rowTaps &= tapFound;
     }
+    unified &= appRows.count==3;
     Check(@"app-management-one-record-per-app",titleCount==1,@{@"titleOccurrences":@(titleCount)});
     Check(@"app-management-controls-share-target",unified,nil);
-    UIView *firstAppRow=autoControls.firstObject.superview;
+    Check(@"app-management-row-tap-toggles-favorite",rowTaps,nil);
+    UIView *firstAppRow=nil;
+    for(UIView *row in appRows) if(objc_getAssociatedObject(row,@selector(sortDrag:))==longName) firstAppRow=row;
     UIView *builtinRow=((UIStackView *)firstAppRow.superview).arrangedSubviews.lastObject;
-    BOOL builtinPreserved=builtinRow.bounds.size.height==68;
-    for(UIView *view in Views(builtinRow)) builtinPreserved &= ![view isKindOfClass:UISwitch.class];
+    BOOL builtinPreserved=builtinRow.bounds.size.height==68 &&
+        objc_getAssociatedObject(builtinRow,@selector(sortDrag:))!=nil;
     Check(@"app-management-builtin-keeps-original-row",builtinPreserved,nil);
     for(NSNumber *width in @[@284,@366,@400]) {
         autoStack.frame=CGRectMake(20,20,width.doubleValue,settingsSize.height);[autoStack layoutIfNeeded];
         BOOL fits=YES;
-        for(UISwitch *control in autoControls) {
-            CGRect rect=control.frame;
-            fits &= CGRectGetMinX(rect)>=0 && CGRectGetMaxX(rect)<=control.superview.bounds.size.width &&
-                CGRectGetMinY(rect)>=0 && CGRectGetMaxY(rect)<=control.superview.bounds.size.height;
-            for(UIView *sibling in control.superview.subviews) if([sibling isKindOfClass:UILabel.class])
-                fits &= sibling.frame.size.width>0 && CGRectGetMaxX(sibling.frame)<=CGRectGetMinX(rect)-9.99;
-        }
+        for(UIView *row in appRows) for(UIView *sibling in row.subviews) if([sibling isKindOfClass:UILabel.class])
+            fits &= sibling.frame.size.width>0 && CGRectGetMaxX(sibling.frame)<=CGRectGetWidth(row.bounds)+0.01;
         Check([NSString stringWithFormat:@"app-management-width-%@",width],fits,nil);
     }
     autoStack.frame=CGRectMake(20,20,360,settingsSize.height);[autoStack layoutIfNeeded];
-    UISwitch *autoControl=autoControls.firstObject;
-    Check(@"auto-pip-default-off",autoControl && !autoControl.isOn && autoControl.enabled,nil);
-    Snapshot(autoSettings,@"settings-auto-pip-apps");
-    autoControl.on=YES;[autoSettings automaticPiPChanged:autoControl];
-    Check(@"auto-pip-exact-app-action",LastAutoPiPTarget==longName &&
-          [AutoPiPStates[longName[@"identity"]] boolValue] && ![AutoPiPStates[savedApps[1][@"identity"]] boolValue],nil);
-    RejectAutoPiP=YES;CapturedAlert=nil;autoControl.on=NO;
-    [autoSettings automaticPiPChanged:autoControl];
-    Check(@"auto-pip-rejected-save-restores-switch",autoControl.isOn && CapturedAlert!=nil,nil);
-    RejectAutoPiP=NO;
+    Snapshot(autoSettings,@"settings-apps-manage");
     // A dragged whole row becomes a floating snapshot. Its original 68pt
     // arranged slot visibly empties and travels to the hovered index.
     id orderBeforeMergeTest=[prefs objectForKey:@"LCFloatingMenu.menuOrder"];
@@ -1863,13 +1837,10 @@ static void RunTests(void) {
     UIStackView *guestStack=[[UIStackView alloc] initWithFrame:CGRectMake(20,20,360,700)];
     guestStack.axis=UILayoutConstraintAxisVertical;guestStack.spacing=10;
     [guestSettings.overlayView addSubview:guestStack];[guestSettings populateSettingsCategory:@"apps" stack:guestStack];
-    [guestStack layoutIfNeeded];BOOL guestHasPiP=NO,guestIndependent=NO;
-    for(UIView *view in Views(guestStack)) {
-        if([view isKindOfClass:UISwitch.class]) guestHasPiP |= [[(UISwitch *)view actionsForTarget:guestSettings
-            forControlEvent:UIControlEventValueChanged] containsObject:@"automaticPiPChanged:"];
+    [guestStack layoutIfNeeded];BOOL guestIndependent=NO;
+    for(UIView *view in Views(guestStack))
         if([view isKindOfClass:UILabel.class]) guestIndependent |= [((UILabel *)view).text isEqual:@"当前 App 独立设置"];
-    }
-    Check(@"app-management-guest-keeps-independent-settings",!guestHasPiP && guestIndependent,nil);
+    Check(@"app-management-guest-keeps-independent-settings",guestIndependent,nil);
     FixtureHost=YES;FixtureApps=savedApps;
     // Recent ordering is opt-in, uses scoped identities, and never modifies
     // the saved manual order. Only reopening resets scroll, not row refresh.
@@ -2017,12 +1988,10 @@ static void RunTests(void) {
     [super viewDidAppear:animated];static BOOL ran=NO;if(ran)return;ran=YES;
     NSString *home=NSHomeDirectory();setenv("LC_HOME_PATH",home.UTF8String,1);EvidencePath=[home stringByAppendingPathComponent:@"Documents/DrawerEvidence"];
     [NSFileManager.defaultManager createDirectoryAtPath:EvidencePath withIntermediateDirectories:YES attributes:nil error:nil];
-    Results=[NSMutableArray array];Managers=[NSMutableArray array];AutoPiPStates=[NSMutableDictionary dictionary];GitHubCompletions=[NSMutableArray array];NSMutableArray *apps=[NSMutableArray array];
+    Results=[NSMutableArray array];Managers=[NSMutableArray array];GitHubCompletions=[NSMutableArray array];NSMutableArray *apps=[NSMutableArray array];
     for(NSUInteger i=0;i<8;i++) {NSString *folder=[home stringByAppendingFormat:@"/Documents/Fixture%lu.app",(unsigned long)i];[NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];[@{@"CFBundleName":[NSString stringWithFormat:@"App %lu",(unsigned long)i]} writeToFile:[folder stringByAppendingPathComponent:@"Info.plist"] atomically:YES];[apps addObject:@{@"folder":folder,@"title":[NSString stringWithFormat:@"App %lu",(unsigned long)i],@"identity":folder,@"path":folder,@"launchable":@YES}];}FixtureApps=apps;
     SwapClass(LCOrbitGuestService.class,@selector(installedApps),@selector(fixtureApps));SwapClass(LCOrbitGuestService.class,@selector(isCurrentGuest:),@selector(fixtureCurrent:));
     SwapClass(LCOrbitMultitask.class,@selector(isCurrentGuest:),@selector(fixtureCurrent:));SwapClass(LCOrbitMultitask.class,@selector(isRunningGuest:),@selector(fixtureRunning:));SwapClass(LCOrbitMultitask.class,@selector(closeGuest:error:),@selector(fixtureClose:error:));SwapClass(LCOrbitMultitask.class,@selector(isEnabled),@selector(fixtureEnabled));SwapClass(LCOrbitMultitask.class,@selector(setTaskSwitcherPresentation:error:),@selector(fixtureSetTaskSwitcherPresentation:error:));SwapClass(LCOrbitHost.class,@selector(isHostUI),@selector(fixtureHost));
-    SwapClass(LCOrbitMultitask.class,@selector(automaticPiPEnabledForGuest:),@selector(fixtureAutoPiP:));
-    SwapClass(LCOrbitMultitask.class,@selector(setAutomaticPiPEnabled:forGuest:error:),@selector(fixtureSetAutoPiP:forGuest:error:));
     SwapClass(LCOrbitTweakSync.class,@selector(pluginInventory),@selector(fixturePluginInventory));
     if([LCOrbitTweakSync respondsToSelector:@selector(automaticSyncEnabledForPlugin:)])
         SwapClass(LCOrbitTweakSync.class,@selector(automaticSyncEnabledForPlugin:),@selector(fixtureAutomaticSyncEnabledForPlugin:));

@@ -149,22 +149,7 @@ int main(void) {
         NSDictionary *a=Guest(@"A.app",@"a"), *b=Guest(@"B.app",@"b");
         Inventory=@[a,b];
         NSError *error=nil;
-        BOOL automatic=[bridge respondsToSelector:@selector(setAutomaticPiPEnabled:forGuest:error:)];
-        Expect(automatic,@"automatic PiP has per-app opt-in configuration");
-        if(automatic) {
-            NSMutableDictionary *shared=[a mutableCopy];shared[@"identity"]=@"shared/A.app";
-            Expect(![bridge automaticPiPEnabledForGuest:a],@"automatic PiP defaults off");
-            Expect([bridge setAutomaticPiPEnabled:YES forGuest:a error:&error] && [bridge automaticPiPEnabledForGuest:a],@"actual app can opt in before multitask starts");
-            Expect(![bridge automaticPiPEnabledForGuest:shared] && ![bridge automaticPiPEnabledForGuest:b],@"namesake shared app and other apps remain independent");
-            Expect(![bridge setAutomaticPiPEnabled:YES forGuest:@{@"identity":@"builtin/SideStore",@"builtin":@YES} error:&error],@"builtin is not an automatic guest target");
-            Expect(![bridge setAutomaticPiPEnabled:YES forGuest:@{@"identity":@"private/../A.app",@"path":@"A.app"} error:&error],@"invalid app identity is rejected");
-            Host=NO;
-            Expect(![bridge setAutomaticPiPEnabled:NO forGuest:a error:&error] && [bridge automaticPiPEnabledForGuest:a],@"guest cannot rewrite host auto-PiP choices");
-            Host=YES;
-            Expect([bridge setAutomaticPiPEnabled:NO forGuest:a error:&error] && ![bridge automaticPiPEnabledForGuest:a],@"disabling removes only the selected app choice");
-            [[LCOrbitStorage preferences] setObject:@"invalid" forKey:@"LCFloatingMenu.autoPiPApps"];
-            Expect([LCOrbitStorage lastError]!=nil,@"auto-PiP list requires string array JSON type");
-        }
+        // v1.3.18.28: 自动画中画按 App 开关的用例已清——上游遗留，本插件从未实现该开关。
         Expect(![bridge isEnabled],@"fullscreen mode starts disabled");
         [Defaults setInteger:1 forKey:@"LCMultitaskMode"];
         Hooks=NO;
@@ -429,7 +414,6 @@ int main(void) {
         [@"invalid JSON" writeToFile:config atomically:YES encoding:NSUTF8StringEncoding error:nil];
         Expect(![bridge setUseSystemMenu:YES error:&error] && error!=nil && ![bridge usesSystemMenu],@"failed menu save reports error and retains effective choice");
         Expect(![bridge setEnabled:NO error:&error] && [bridge isEnabled],@"failed mode save cannot report success or disable effective mode");
-        if(automatic) Expect(![bridge setAutomaticPiPEnabled:YES forGuest:a error:&error] && ![bridge automaticPiPEnabledForGuest:a],@"failed JSON save cannot enable auto-PiP");
         [savedConfig writeToFile:config atomically:YES];[bridge setEnabled:NO error:nil];
         [NSNotificationCenter.defaultCenter removeObserver:refreshObserver];
         [NSNotificationCenter.defaultCenter removeObserver:menuObserver];

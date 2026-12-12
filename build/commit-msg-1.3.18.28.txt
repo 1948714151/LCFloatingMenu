@@ -1,0 +1,17 @@
+fix(apps): 清理自动画中画残留 + 应用管理整行轻触收藏/点击提速（v1.3.18.28）
+
+一、自动画中画残留清理（上游遗留，本插件从未实现该开关）：
+- managePage 分组说明删「右侧开关控制离开 LC 自动画中画」，改为
+  「轻触整行收藏/取消 · 长按整行排序」；
+- README 删「按 App 自动画中画」整节，兼容性一节去掉画中画启动策略的提及
+  （1.0.x 历史发行说明保留）；
+- 测试清上游遗留用例：UIKitDrawer 删 automaticPiPChanged 夹具/全局变量/
+  SwapClass/4 个 auto-pip 断言，行锚定改用 sortDrag: 关联对象并新增整行轻触
+  断言；multitask_tests 删按 App 开关断言。
+
+二、收藏点击手感：
+- 整行加 UITapGestureRecognizer（cancelsTouchesInView=NO）轻触即收藏/取消，
+  manageRowTap: 跳过收藏圈按钮区域防双触发；长按拖拽排序不变；
+- pinApp: 拆成 toggleFavoriteForApp:（纯偏好逻辑）+ updateFavoriteViewsForApp:/
+  configureSelection:（UIKit 原地刷新），不再每次点击 refreshUI 全量重建设置页；
+  收藏圆圈绘制逻辑从 managePage 抽成 configureSelection 共用。
