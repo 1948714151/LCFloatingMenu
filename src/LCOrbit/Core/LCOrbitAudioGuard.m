@@ -2,7 +2,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
-#import <objc/message.h>
 #import <dlfcn.h>
 #import "LCOrbitHost.h"
 #import "LCOrbitLog.h"
@@ -15,8 +14,8 @@ static BOOL AGBool(NSString *key,BOOL fallback) {
     return value?[value boolValue]:fallback;
 }
 
-// The caller's image plus offset is enough to tell LC's own keep-alive apart
-// from the plugin's one and from system frameworks; symbols are stripped anyway.
+// The caller's image plus offset goes into the runtime log so an unexpected
+// audio transition can be traced back to its source; symbols are stripped anyway.
 static NSString *AGCaller(void *address) {
     Dl_info info;
     if(address && dladdr(address,&info) && info.dli_fname && info.dli_fbase)
@@ -24,18 +23,6 @@ static NSString *AGCaller(void *address) {
                 [NSString stringWithUTF8String:info.dli_fname].lastPathComponent,
                 (unsigned long long)((uintptr_t)address-(uintptr_t)info.dli_fbase)];
     return @"unknown";
-}
-
-// "CZFKeepAlive.dylib" ships with the modified LC and is injected into every
-// Guest as a global tweak. Inside a Guest its AVAudioSession *is the Guest's own
-// session*, so its foreground cleanup silences the Guest's music while the
-// player UI still shows "playing". Any image whose name says keep-alive gets
-// the same treatment, renames included.
-static BOOL AGIsKeepAliveImage(void *address) {
-    Dl_info info;
-    if(!address || !dladdr(address,&info) || !info.dli_fname) return NO;
-    NSString *name=[NSString stringWithUTF8String:info.dli_fname].lastPathComponent;
-    return [name localizedCaseInsensitiveContainsString:@"keepalive"];
 }
 
 static void AGLog(NSString *event,NSDictionary *details) {
@@ -64,11 +51,11 @@ static void AGReplace(Class cls,NSString *name,IMP replacement,IMP *original) {
 #pragma mark - LC host process
 
 // -[AVAudioSession setActive:withOptions:error:]
-// LC's silent keep-alive deactivates the host session on every return to the
-// foreground. While a Guest is playing audio, that deactivation is skipped
-// entirely (the session stays active, mixable and silent, which harms nothing);
-// otherwise the NotifyOthersOnDeactivation bit is stripped so other sessions
-// are not told to yield.
+// The plugin's own background keep-alive (LCOrbitKeepAlive) deactivates the host
+// session on every return to the foreground. While other audio is playing, that
+// deactivation is skipped entirely (the session stays active, mixable and silent,
+// which harms nothing); otherwise the NotifyOthersOnDeactivation bit is stripped
+// so other sessions are not told to yield.
 static BOOL (*OriginalSetActiveOptions)(id,SEL,BOOL,AVAudioSessionSetActiveOptions,NSError **);
 static BOOL GuardSetActiveOptions(id session,SEL selector,BOOL active,AVAudioSessionSetActiveOptions options,NSError **error) {
     void *caller=__builtin_return_address(0);
@@ -97,21 +84,6 @@ static BOOL GuardSetCategoryOptions(id session,SEL selector,NSString *category,A
     AGLog(@"audio-set-category",@{@"requested":category?:@"",@"requestedOptions":@(options),
         @"caller":AGCaller(__builtin_return_address(0)),@"ok":@(result)});
     return result;
-}
-
-// -[AppSceneViewController czfSetSceneForeground:]
-// The fork's "最小化省电" pushes minimized guest scenes to foreground=NO. With
-// the scene guard on, a guest is left in the foreground while other audio is
-// playing so the foreground/background churn cannot pause it.
-static void (*OriginalSceneForeground)(id,SEL,BOOL);
-static void GuardSceneForeground(id scene,SEL selector,BOOL foreground) {
-    BOOL skip=!foreground && [LCOrbitAudioGuard sceneGuardEnabled] && AVAudioSession.sharedInstance.isOtherAudioPlaying;
-    SEL bundleSelector=NSSelectorFromString(@"bundleId");
-    NSString *bundle=[scene respondsToSelector:bundleSelector]?
-        ((id(*)(id,SEL))objc_msgSend)(scene,bundleSelector):nil;
-    AGLog(@"audio-scene-foreground",@{@"foreground":@(foreground),@"skipped":@(skip),
-        @"bundle":bundle?:@"",@"caller":AGCaller(__builtin_return_address(0))});
-    if(!skip && OriginalSceneForeground) OriginalSceneForeground(scene,selector,foreground);
 }
 
 // -[AppSceneViewController _performActionsForUIScene:...lifecycleActionType:]
@@ -144,49 +116,20 @@ static BOOL AGLifecycleSignatureMatches(Class cls) {
     return type && strchr("IiQqLl",type[0]);
 }
 
-#pragma mark - Guest process
-
-// Both deactivation entry points are covered: AudioToolbox may route the
-// two-argument variant through its own copy instead of messaging self, which
-// would hide the keep-alive behind a framework return address.
-static BOOL (*GuestOriginalSetActiveOptions)(id,SEL,BOOL,AVAudioSessionSetActiveOptions,NSError **);
-static BOOL GuestSetActiveOptions(id session,SEL selector,BOOL active,AVAudioSessionSetActiveOptions options,NSError **error) {
-    void *caller=__builtin_return_address(0);
-    if(!active && AGIsKeepAliveImage(caller)) {
-        if(error) *error=nil;
-        AGLog(@"guest-audio-guard",@{@"api":@"setActive:withOptions:error:",@"caller":AGCaller(caller),
-            @"options":@(options)});
-        return YES;
-    }
-    return GuestOriginalSetActiveOptions?GuestOriginalSetActiveOptions(session,selector,active,options,error):NO;
-}
-
-static BOOL (*GuestOriginalSetActive)(id,SEL,BOOL,NSError **);
-static BOOL GuestSetActive(id session,SEL selector,BOOL active,NSError **error) {
-    void *caller=__builtin_return_address(0);
-    if(!active && AGIsKeepAliveImage(caller)) {
-        if(error) *error=nil;
-        AGLog(@"guest-audio-guard",@{@"api":@"setActive:error:",@"caller":AGCaller(caller)});
-        return YES;
-    }
-    return GuestOriginalSetActive?GuestOriginalSetActive(session,selector,active,error):NO;
-}
-
 @implementation LCOrbitAudioGuard
 + (BOOL)deactivationGuardEnabled { return AGBool(@"audioGuardEnabled",YES); }
-+ (BOOL)sceneGuardEnabled { return AGBool(@"audioSceneGuardEnabled",NO); }
 + (void)install {
-    // Not dispatch_once: a Guest whose AVFoundation classes are not realised
-    // yet would burn the token without hooking anything, so a failed Guest
-    // install stays retryable (the constructor and the core both retry).
+    // v1.3.18.31: the guest keep-alive interception and the 最小化省电
+    // (czfSetSceneForeground:) guard are gone — both only ever mattered for the
+    // modified LC's CZFKeepAlive tweaks, which official LC does not ship. A
+    // Guest installs nothing at all.
     static BOOL done=NO;
     @synchronized(self) {
         if(done) return;
-        if(![LCOrbitHost isHostUI]) { done=[self installGuestGuard]; return; }
+        if(![LCOrbitHost isHostUI]) { done=YES; return; }
         AGReplace(AVAudioSession.class,@"setActive:withOptions:error:",(IMP)GuardSetActiveOptions,(IMP *)&OriginalSetActiveOptions);
         AGReplace(AVAudioSession.class,@"setCategory:withOptions:error:",(IMP)GuardSetCategoryOptions,(IMP *)&OriginalSetCategoryOptions);
         Class sceneClass=NSClassFromString(@"AppSceneViewController");
-        AGReplace(sceneClass,@"czfSetSceneForeground:",(IMP)GuardSceneForeground,(IMP *)&OriginalSceneForeground);
         if(AGLifecycleSignatureMatches(sceneClass))
             AGReplace(sceneClass,@"_performActionsForUIScene:withUpdatedFBSScene:settingsDiff:fromSettings:transitionContext:lifecycleActionType:",
                       (IMP)GuardLifecycleAction,(IMP *)&OriginalLifecycleAction);
@@ -197,22 +140,9 @@ static BOOL GuestSetActive(id session,SEL selector,BOOL active,NSError **error) 
                                 AVAudioSessionMediaServicesWereResetNotification])
             [center addObserver:self selector:@selector(notification:) name:name object:nil];
         AGLog(@"audio-guard-installed",@{@"role":@"host",@"deactivationGuard":@([self deactivationGuardEnabled]),
-            @"sceneGuard":@([self sceneGuardEnabled]),
             @"lifecycleForwardHook":@(!!OriginalLifecycleAction)});
         done=YES;
     }
-}
-// Inside a Guest the keep-alive tweak's deactivation is dropped so the Guest's
-// own session stays alive. Always on: there is no configuration for a Guest to
-// read, and a keep-alive image never has a legitimate reason to deactivate
-// the Guest's session. Returns YES once the entry point the keep-alive uses
-// is hooked; a later call may complete the plain variant.
-+ (BOOL)installGuestGuard {
-    AGReplace(AVAudioSession.class,@"setActive:withOptions:error:",(IMP)GuestSetActiveOptions,(IMP *)&GuestOriginalSetActiveOptions);
-    AGReplace(AVAudioSession.class,@"setActive:error:",(IMP)GuestSetActive,(IMP *)&GuestOriginalSetActive);
-    AGLog(@"audio-guard-installed",@{@"role":@"guest",@"keepAliveDeactivationBlocked":@(!!GuestOriginalSetActiveOptions),
-        @"hookedWithOptions":@(!!GuestOriginalSetActiveOptions),@"hookedPlain":@(!!GuestOriginalSetActive)});
-    return !!GuestOriginalSetActiveOptions;
 }
 + (void)notification:(NSNotification *)note { AGNotification(note); }
 @end

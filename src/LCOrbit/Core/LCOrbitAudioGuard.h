@@ -1,18 +1,16 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
-// Keeps guest audio running across LiveContainer's own foreground transitions.
-// Two keep-alives are involved: LC's built-in CZFHostKeepAlive (host process)
-// and the fork's CZFKeepAlive.dylib, which TweakLoader also injects into every
-// Guest. In the host the guard keeps the session from deactivating while other
-// audio plays (or at least strips NotifyOthersOnDeactivation) and records every
-// audio/scene transition to the runtime log. In a Guest the keep-alive's
-// deactivation of the Guest's own session is dropped, because that is what
-// silences a playing Guest the moment LC returns to the foreground.
+// Keeps real audio running across LiveContainer's own foreground transitions.
+// The plugin's own background keep-alive (LCOrbitKeepAlive) deactivates the host
+// session on every return to the foreground; the guard keeps that deactivation
+// from silencing other audio (skip while other audio plays, or at least strip
+// NotifyOthersOnDeactivation) and records every audio/scene transition to the
+// runtime log. v1.3.18.31: the guest keep-alive interception and the 最小化省电
+// scene guard were removed along with the rest of the modified-LC (CZF) support
+// — official LC ships neither tweak nor method, so both were dead weight.
 @interface LCOrbitAudioGuard : NSObject
-+ (void)install;                   // idempotent and retryable; host hooks in LC, guest guard inside Guests
-+ (BOOL)installGuestGuard;         // always on inside Guests, no configuration needed; YES once hooked
++ (void)install;                   // idempotent and retryable; host hooks in LC, no-op inside Guests
 + (BOOL)deactivationGuardEnabled;  // key audioGuardEnabled, default YES (host only)
-+ (BOOL)sceneGuardEnabled;         // key audioSceneGuardEnabled, default NO (host only, observe only)
 @end
 NS_ASSUME_NONNULL_END

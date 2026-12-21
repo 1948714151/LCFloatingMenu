@@ -197,12 +197,12 @@
                 [self settingValueSlider:s title:@"保活时长" key:@"keepAliveMinutes" min:5 max:120 def:30 tag:29
                                   format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 分钟",v];}];
             }
-            // v1.3.2: 音乐保护两开关从死页（settingsPage:）搬到行为页——引擎
-            // LCOrbitAudioGuard 一直在读这两个键，此前开关锁在导航根不可达的
-            // 死页里，用户从来没见过它们。
+            // v1.3.2: 音乐保护开关从死页（settingsPage:）搬到行为页——引擎
+            // LCOrbitAudioGuard 一直在读这个键，此前开关锁在导航根不可达的
+            // 死页里，用户从来没见过它。v1.3.18.31: 「最小化省电保护」删除——
+            // 它钩的方法只存在于 LC 修改版，官方版上开关是纯摆设。
             [self settingSwitch:s title:@"回前台不打断音乐" key:@"audioGuardEnabled" defaultValue:YES tag:41];
-            [self settingSwitch:s title:@"最小化省电保护" key:@"audioSceneGuardEnabled" defaultValue:NO tag:42];
-            [self note:@"后台保活是主动放假音频让系统不冻结任务；音乐保护是收拾它的副作用——LC 修改版自带的 CZFKeepAlive 会注入每个 App，这两个开关防止保活回前台时把真音乐掐掉（游客内的拦截常开，不受开关控制）。" in:s];
+            [self note:@"「后台保活」主动放假音频让系统不冻结任务；「回前台不打断音乐」是给它收尾：回前台停掉假音频时不碰其他正在播的音乐。" in:s];
         }
         [self section:@"屏幕与旋转" sub:@"开启后跟随设备自由进入横屏自适应，播放视频时可保持屏幕常亮防息屏。" in:s];
         UIView *sw1=[self switchRowWithTitle:@"横屏自适应" key:@"unlockOrientation" defaultValue:YES tag:22];
@@ -1073,7 +1073,8 @@
         case 26:key=@"autoLaunchLastApp";break;
         case 28:key=@"keepAliveEnabled";break;
         case 41:key=@"audioGuardEnabled";break;
-        case 42:key=@"audioSceneGuardEnabled";break;
+        // v1.3.18.31: 「最小化省电保护」（42→audioSceneGuardEnabled）删除——
+        // 它钩的 czfSetSceneForeground: 只存在于 LC 修改版，官方版是纯摆设。
         case 36:key=@"hideOrbLandscape";break;
         // v1.3.18.12: 「点边缘或侧拉呼出」（37）与「呼出后无操作自动再隐藏」
         // （68）退役，开关行与分支一并删除。

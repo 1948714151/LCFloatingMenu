@@ -2,7 +2,14 @@
 from pathlib import Path
 
 source = (Path(__file__).resolve().parents[1] / "Core" / "LCOrbitTaskSwitcher.m").read_text()
-menu = (Path(__file__).resolve().parents[2] / "LCFloatingMenu" / "LCFloatingMenu.m").read_text()
+# v1.3.18.31: the menu source split out of the LCFloatingMenu.m monolith into
+# FMManager+*, FMKit and FMDockSettings, so the assertions below run against the
+# concatenated sources instead of one file.
+menu = "".join(
+    (Path(__file__).resolve().parents[2] / "LCFloatingMenu" / name).read_text()
+    for name in ("LCFloatingMenu.m", "FMDockSettings.m", "FMKit.m",
+                 "FMManager+Panel.m", "FMManager+Settings.m")
+)
 layout = source.split("- (void)viewDidLayoutSubviews {", 1)[1].split("- (void)updateLiveGeometry {", 1)[0]
 visibility = source.split("- (void)setDockVisible:(BOOL)visible {", 1)[1].split("\n}", 1)[0]
 creation = source.split("+ (BOOL)presentInScene:(UIWindowScene *)scene apps:(NSArray *)apps dockIconSize:", 1)[-1]
@@ -77,8 +84,11 @@ assert 'for(LCOrbitTaskCard *card in self.cards) {' in source
 assert '[card.staticPoster removeFromSuperview];' in source
 assert '[closed.staticPoster removeFromSuperview];' in source
 assert "card.centerIcon.frame=CGRectMake((cardWidth-iconSize)*.5,(cardHeight-iconSize)*.5,iconSize,iconSize);" in source
-assert 'key:@"adaptiveActivePreviewOnly" defaultValue:NO tag:27' in menu
-assert 'case 27:key=@"adaptiveActivePreviewOnly";break;' in menu
+# v1.3.18.31: the tag:27 switch died with the unreachable settingsPage: sheet;
+# the engine key stays (LCOrbitTaskSwitcher reads it, default NO). The menu must
+# no longer carry the dead switch or its key mapping.
+assert 'key:@"adaptiveActivePreviewOnly"' not in menu
+assert 'case 27:key=@"adaptiveActivePreviewOnly";break;' not in menu
 assert "for(NSDictionary *task in CurrentOverview.tasks)if(task[@\"window\"]==window)return YES;" in source
 print("Active-only preview option and static-icon ownership: PASS")
 

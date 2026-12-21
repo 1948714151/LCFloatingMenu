@@ -1,0 +1,7 @@
+1.3.18.31: 清理魔改版绑定死功能（官方 LC 零残留）
+
+- 设置删「最小化省电保护」开关（钩的 czfSetSceneForeground: 只存在于 LC 修改版，官方版纯摆设）及其 key 映射
+- 引擎删 czfSetSceneForeground 死钩子、游客 keep-alive 拦截（CZFKeepAlive 专属）及构造器两处安装调用
+- 说明文字去 CZF/修改版说法；LCOrbit/README.md 同步
+- 修 check-adaptive-dock-layout.py：断言已删的 tag:27 死开关改为反向确认；menu 断言面改为拆分后多文件拼接
+- 保留：后台保活（插件自带）、回前台不打断音乐（默认开，兜底自家保活收尾）

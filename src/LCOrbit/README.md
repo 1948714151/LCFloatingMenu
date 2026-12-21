@@ -13,7 +13,7 @@ Stage 1 refactors the standalone `LCFloatingMenu.dylib` into a module plus a sha
 - `Core/LCOrbitStorage.*`: schema-versioned JSON preferences with legacy key migration, last-good recovery and process locks.
 - `Core/LCOrbitLog.*`: structured bounded runtime JSON logs and legacy history import (export via Settings → 诊断日志).
 - `Core/LCOrbitKeepAlive.*`: optional silent-audio keep-alive for the whole LC process (Settings → 行为 → 后台保活, default off, time-limited).
-- `Core/LCOrbitAudioGuard.*`: keeps a keep-alive tweak in a modified LC from deactivating the audio session on foreground return.
+- `Core/LCOrbitAudioGuard.*`: keeps the plugin's own background keep-alive from silencing other audio on foreground return (Settings → 行为 → 回前台不打断音乐, default on).
 - `Core/LCOrbitWheel.*`: radial quick-launch wheel used by the bead's long-pull gesture.
 - `Build/build.sh`: macOS reference build. The maintained build is `build/build-win.ps1` in the repo root's parent (`LCFloatingMenu-Dev/build`).
 - `Tests/`: upstream macOS-only regression harness; some suites still reference removed modules (updater, tweak center, auto-PiP) and need pruning before use.

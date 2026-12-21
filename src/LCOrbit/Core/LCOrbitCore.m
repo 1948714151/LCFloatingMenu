@@ -1,8 +1,6 @@
 #import "LCOrbitCore.h"
-#import "LCOrbitHost.h"
 #import "LCOrbitOverlayManager.h"
 #import "LCOrbitStorage.h"
-#import "LCOrbitAudioGuard.h"
 #import <objc/message.h>
 
 @implementation LCOrbitContext
@@ -133,21 +131,14 @@ __attribute__((constructor)) static void LCOrbitEntry(void) {
     SEL process=NSSelectorFromString(@"isLiveProcess");
     if([NSUserDefaults respondsToSelector:process] &&
        ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,process)) {
-        // A LiveProcess Guest never bootstraps the core below, yet a keep-alive
-        // tweak from a modified LC still deactivates its audio session on every
-        // return to the foreground. Hook now and retry once the main queue has
-        // drained (AVFoundation may not be realised at constructor time).
-        [LCOrbitAudioGuard install];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.7*NSEC_PER_SEC)),
-                       dispatch_get_main_queue(),^{ [LCOrbitAudioGuard install]; });
+        // A LiveProcess Guest never bootstraps the core below. v1.3.18.31: the
+        // guest keep-alive interception is gone (it only ever mattered for the
+        // modified LC's CZFKeepAlive tweak), so there is nothing to install here.
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         LCOrbitCore *core=[LCOrbitCore sharedCore];
         LCFloatingMenuRegisterWithOrbit(core);
         [core start];
-        if(![LCOrbitHost isHostUI])
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.7*NSEC_PER_SEC)),
-                           dispatch_get_main_queue(),^{ [LCOrbitAudioGuard install]; });
     });
 }
