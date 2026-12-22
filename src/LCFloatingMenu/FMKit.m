@@ -110,20 +110,39 @@ NSString *FMAppRowTitle(NSDictionary *app) {
     if([LCOrbitGuestService isCurrentGuest:app]) return app[@"title"] ?: @"";
     return FMAppCaption(app);
 }
-NSString *Pref(NSString *key) { return [LCOrbitStorage key:key forModule:@"LCFloatingMenu"]; }
+NSString *Pref(NSString *key) {
+    // v1.3.18.32: hot geometry reads ask for the same handful of keys every
+    // frame; the prefixed key is built once per key and reused instead of
+    // re-formatting per lookup. Callers use value semantics only.
+    static NSMutableDictionary *cache;static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache=[NSMutableDictionary dictionary]; });
+    @synchronized(cache) {
+        NSString *composed=cache[key];
+        if(composed) return composed;
+    }
+    NSString *composed=[LCOrbitStorage key:key forModule:@"LCFloatingMenu"];
+    if(composed) @synchronized(cache) { cache[key]=composed; }
+    return composed;
+}
 // A drag produces dozens of values a second, and every write is a locked read-modify-write
 // of the whole configuration document. Values therefore wait in this overlay while the finger
 // moves (reads see them at once, so the preview follows), and land on disk once it lifts.
 NSMutableDictionary *FMStaged=nil;
 NSUInteger FMStagedRev=0;
+// One lookup: the staged overlay first (a drag in progress), then the store. The
+// prefixed key is computed once here, not twice per read as before.
+static id PrefValue(NSString *key) {
+    NSString *full=Pref(key);
+    return FMStaged[full] ?: [HostDefaults() objectForKey:full];
+}
 BOOL BoolPref(NSString *key,BOOL def) {
-    id v=FMStaged[Pref(key)] ?: [HostDefaults() objectForKey:Pref(key)];
+    id v=PrefValue(key);
     return v?[v boolValue]:def;
 }
 // 0 关闭，0.5 是此前版本固定的手感，1 为两倍。旧版本只存开/关布尔，缺少
 // hapticStrength 时回退读 haptic：关 → 0，开 → 0.5，于是升级后的默认手感不变。
 CGFloat HapticStrength(void) {
-    id v=FMStaged[Pref(@"hapticStrength")] ?: [HostDefaults() objectForKey:Pref(@"hapticStrength")];
+    id v=PrefValue(@"hapticStrength");
     if([v isKindOfClass:NSNumber.class]) return Clamp([v doubleValue],0,1);
     return BoolPref(@"haptic",YES)?.5:0;
 }
@@ -146,11 +165,11 @@ void FMHaptic(UIImpactFeedbackStyle style,CGFloat intensity) {
     else [generator impactOccurred];
 }
 CGFloat FloatPref(NSString *key,CGFloat def) {
-    id v=FMStaged[Pref(key)] ?: [HostDefaults() objectForKey:Pref(key)];
+    id v=PrefValue(key);
     return v?[v doubleValue]:def;
 }
 NSString *StringPref(NSString *key,NSString *def) {
-    id v=FMStaged[Pref(key)] ?: [HostDefaults() objectForKey:Pref(key)];
+    id v=PrefValue(key);
     return [v isKindOfClass:NSString.class]?v:def;
 }
 void SetPref(NSString *key,id value) {
@@ -461,7 +480,10 @@ void FMRefreshSettingsColors(UIView *view,NSArray *before,NSArray *after) {
     }
 }
 CGFloat FMOrbScale(void) {
-    return Clamp(FloatPref(@"orbScale",Clamp(FloatPref(@"orbWidth",12)/12.,.70,1.90)),.70,1.90);
+    // The scale setting decides first; the legacy width fallback reads only
+    // when the scale itself is unset, so its lookup is not wasted.
+    id v=PrefValue(@"orbScale");
+    return Clamp(v?[v doubleValue]:Clamp(FloatPref(@"orbWidth",12)/12.,.70,1.90),.70,1.90);
 }
 // The shape a drawer morph is built with, caught up with the staged values. Each key is
 // asked for again only after one of them changes: the geometry reads several, and the store
@@ -488,7 +510,10 @@ NSArray<NSDictionary *> *FMOrbStyleOptions(void) {
     return options;
 }
 NSArray<NSDictionary *> *FMMenuStyleOptions(void) {
-    return @[
+    // v1.3.18.32: built once like the handle table — callers only ever read it,
+    // and the per-frame geometry lookups used to rebuild the whole thing.
+    static NSArray *options;static dispatch_once_t once;
+    dispatch_once(&once, ^{ options=@[
         @{@"key":@"menuExtension",@"title":@"上下延展长度",@"min":@12,@"max":@44,@"default":@28,@"unit":@"点",@"step":@1},
         @{@"key":@"menuCornerRadius",@"title":@"外框圆角半径",@"min":@8,@"max":@36,@"default":@26,@"unit":@"点",@"step":@1},
         @{@"key":@"menuCurveSoftness",@"title":@"凹角弧度",@"min":@.2,@"max":@.9,@"default":@.64,@"unit":@"%",@"step":@.01},
@@ -498,24 +523,43 @@ NSArray<NSDictionary *> *FMMenuStyleOptions(void) {
         // On top of whatever the head needs cleared, none of it by default; below zero it
         // lifts the whole block instead, as far as the top edge.
         @{@"key":@"menuTopPadding",@"title":@"上方留白",@"min":@(-16),@"max":@40,@"default":@0,@"unit":@"点",@"step":@1}
-    ];
+    ]; });
+    return options;
+}
+// O(1) lookup by key for the per-frame geometry reads; the tables above are
+// static, so their key maps are built once alongside them.
+static NSDictionary<NSString *,NSDictionary *> *MenuStyleLookup(void) {
+    static NSDictionary *map;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *built=[NSMutableDictionary dictionary];
+        for(NSDictionary *option in FMMenuStyleOptions()) built[option[@"key"]]=option;
+        map=built;
+    });
+    return map;
+}
+static NSDictionary<NSString *,NSDictionary *> *OrbStyleLookup(void) {
+    static NSDictionary *map;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableDictionary *built=[NSMutableDictionary dictionary];
+        for(NSDictionary *option in FMOrbStyleOptions()) built[option[@"key"]]=option;
+        map=built;
+    });
+    return map;
 }
 // The same lookup for the drawer's shape while a morph is being prepared: staged values win,
 // and a box is rebuilt only when one of them changes.
 CGFloat FMMenuStyleValue(NSString *key) {
-    for(NSDictionary *option in FMMenuStyleOptions()) if([option[@"key"] isEqualToString:key]) {
-        CGFloat fallback=[option[@"default"] doubleValue],value=FloatPref(key,fallback);
-        return Clamp(isfinite(value)?value:fallback,[option[@"min"] doubleValue],[option[@"max"] doubleValue]);
-    }
-    return 0;
+    NSDictionary *option=MenuStyleLookup()[key];
+    if(!option) return 0;
+    CGFloat fallback=[option[@"default"] doubleValue],value=FloatPref(key,fallback);
+    return Clamp(isfinite(value)?value:fallback,[option[@"min"] doubleValue],[option[@"max"] doubleValue]);
 }
 CGFloat FMOrbStyleValue(NSString *key) {
-    for(NSDictionary *option in FMOrbStyleOptions()) if([option[@"key"] isEqualToString:key]) {
-        CGFloat fallback=[option[@"default"] doubleValue];
-        CGFloat value=FloatPref(key,fallback);
-        return Clamp(isfinite(value)?value:fallback,[option[@"min"] doubleValue],[option[@"max"] doubleValue]);
-    }
-    return 0;
+    NSDictionary *option=OrbStyleLookup()[key];
+    if(!option) return 0;
+    CGFloat fallback=[option[@"default"] doubleValue];
+    CGFloat value=FloatPref(key,fallback);
+    return Clamp(isfinite(value)?value:fallback,[option[@"min"] doubleValue],[option[@"max"] doubleValue]);
 }
 // 0 is the capsule, 1 the droplet.
 BOOL FMOrbHandleIsCapsule(void) {
@@ -1743,12 +1787,15 @@ UIImage *FMLogoBadgeImage(CGFloat diameter) {
 
 // The settings this page adds to the two option tables, in the same form.
 NSArray<NSDictionary *> *FMDockExtraOptions(void) {
-    return @[
+    // v1.3.18.32: built once, like the two tables above (callers only read it).
+    static NSArray *options;static dispatch_once_t once;
+    dispatch_once(&once, ^{ options=@[
         @{@"key":@"orbScale",@"title":@"微珠缩放",@"min":@.7,@"max":@1.9,@"default":@1,@"unit":@"%",@"step":@.05},
         @{@"key":@"idleAlpha",@"title":@"平时的透明度",@"min":@.25,@"max":@1,@"default":@.72,@"unit":@"%",@"step":@.05},
         @{@"key":@"panelScale",@"title":@"弹出菜单缩放",@"min":@.5,@"max":@1.2,@"default":@1,@"unit":@"%",@"step":@.05},
         @{@"key":@"glassTint",@"title":@"玻璃主题着色增强",@"min":@0,@"max":@.15,@"default":@0,@"unit":@"%",@"step":@.01}
-    ];
+    ]; });
+    return options;
 }
 // One setting by key, optionally under another title.
 NSDictionary *FMDockOption(NSString *key,NSString *title) {

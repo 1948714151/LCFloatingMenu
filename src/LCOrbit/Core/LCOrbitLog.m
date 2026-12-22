@@ -6,6 +6,7 @@
 #import <sys/stat.h>
 #import <fcntl.h>
 #import <unistd.h>
+#import <stdlib.h>
 
 @interface LCOrbitStorage (LogDirectory)
 + (nullable NSString *)rootPath;
@@ -35,20 +36,31 @@ static NSString *OldPath(NSString *path) {
     return [path.stringByDeletingPathExtension stringByAppendingString:@".old.json"];
 }
 static NSDictionary *Event(NSString *event,id details) {
-    NSISO8601DateFormatter *format=[NSISO8601DateFormatter new];
+    // v1.3.18.32: one shared formatter for every record — building an ICU-backed
+    // date formatter per event cost more than formatting the date. Callers hold
+    // the class lock; the accessor is guarded anyway.
+    static NSISO8601DateFormatter *format;static dispatch_once_t once;
+    dispatch_once(&once, ^{ format=[NSISO8601DateFormatter new]; });
+    NSString *stamp;
+    @synchronized(format) { stamp=[format stringFromDate:NSDate.date]; }
     NSString *guest=[LCOrbitHost guestIdentifier]?:@"unknown";
-    NSMutableDictionary *record=[@{@"timestamp":[format stringFromDate:NSDate.date],
+    NSMutableDictionary *record=[@{@"timestamp":stamp,
         @"guestID":guest,@"context":[LCOrbitHost isHostUI]?@"lc-host":@"guest",
         @"pid":@(getpid()),@"event":[event isKindOfClass:NSString.class]?event:@"unknown"} mutableCopy];
     if(details) record[@"details"]=details;
     if(![NSJSONSerialization isValidJSONObject:record]) record[@"details"]=[details description]?:@"";
-    NSData *encoded=Encode(@[record]);
-    if(encoded.length>LogLimit/2) {
-        NSString *text=[details description]?:@"";
-        record[@"details"]=[text substringToIndex:MIN(text.length,8192)];
-        record[@"truncated"]=@YES;
-        record[@"event"]=[record[@"event"] substringToIndex:MIN([record[@"event"] length],256)];
-        record[@"guestID"]=[guest substringToIndex:MIN(guest.length,512)];
+    // Probe the encoded size only when the record could actually be oversized: a
+    // details blob of 8192 characters or less cannot encode past half the limit,
+    // and almost every record is small.
+    NSString *text=[details description];
+    if(text.length>8192) {
+        NSData *encoded=Encode(@[record]);
+        if(encoded.length>LogLimit/2) {
+            record[@"details"]=[text substringToIndex:MIN(text.length,8192)];
+            record[@"truncated"]=@YES;
+            record[@"event"]=[record[@"event"] substringToIndex:MIN([record[@"event"] length],256)];
+            record[@"guestID"]=[guest substringToIndex:MIN(guest.length,512)];
+        }
     }
     return record;
 }
@@ -133,6 +145,67 @@ static NSMutableArray *CurrentEvents(NSString *path) {
     return [NSMutableArray array];
 }
 
+// v1.3.18.32: events wait in a small per-kind buffer and reach the disk in one
+// read-modify-write per batch instead of one per event. A burst of audio or
+// lifecycle events used to re-read, re-parse, re-encode and re-write the whole
+// file for every single event. Records are stamped when the event happens, not
+// when the batch lands, so contents are unchanged. The buffer also empties on
+// every read, on clear and at process exit, so tests and exports see each event
+// immediately; only a crash can lose the last third of a second's records.
+static const NSUInteger FlushCount=16;
+static const int64_t FlushDelay=(int64_t)(.3*NSEC_PER_SEC);
+static NSMutableDictionary<NSString *,NSMutableArray *> *Pending(void) {
+    static NSMutableDictionary *pending;
+    if(!pending) pending=[NSMutableDictionary dictionary];
+    return pending;
+}
+static BOOL FlushScheduled=NO;
+// The batch walk is exactly the old per-event append (read, merge, rotate) with
+// the records already built, so the on-disk result matches appending them one by
+// one; only the intermediate files are skipped. Batches that fit take the fast
+// path: one encode and one write for the lot.
+static void WriteRecords(NSString *kind,NSArray *records) {
+    NSString *path=[LCOrbitLog pathForKind:kind];
+    if(!path || !records.count) return;
+    int descriptor=Lock(path);if(descriptor<0) return;
+    @try {
+        ImportLegacy(path,kind);
+        NSMutableArray *base=CurrentEvents(path);
+        NSMutableArray *events=[base mutableCopy];
+        [events addObjectsFromArray:records];
+        NSData *bytes=Encode(events);
+        if(bytes.length>LogLimit) {
+            events=[base mutableCopy];
+            for(NSDictionary *record in records) {
+                [events addObject:record];
+                bytes=Encode(events);
+                if(bytes.length>LogLimit) {
+                    NSArray *previous=[events subarrayWithRange:NSMakeRange(0,events.count-1)];
+                    NSData *old=Encode(previous);
+                    if(old.length<=LogLimit && ![old writeToFile:OldPath(path) atomically:YES]) return;
+                    events=[NSMutableArray arrayWithObject:events.lastObject];
+                    bytes=Encode(events);
+                }
+            }
+        }
+        if(bytes.length<=LogLimit) [bytes writeToFile:path atomically:YES];
+    } @finally { Unlock(descriptor); }
+}
+static void FlushKind(NSString *kind) {
+    NSMutableArray *buffer=Pending()[kind];
+    if(!buffer.count) return;
+    NSArray *records=[buffer copy];
+    [buffer removeAllObjects];
+    WriteRecords(kind,records);
+}
+static void FlushAll(void) { FlushKind(@"runtime"); FlushKind(@"tweaks"); }
+static void FlushAtExit(void) {
+    // Workers and tests append and leave; without this their last batch would
+    // never land. exit() runs handlers after main returns.
+    @autoreleasepool { @try { @synchronized([LCOrbitLog class]) { FlushAll(); } }
+        @catch(NSException *exception) { } }
+}
+
 @implementation LCOrbitLog
 + (NSString *)pathForKind:(NSString *)kind {
     if(!Kind(kind)) return nil;
@@ -141,26 +214,30 @@ static NSMutableArray *CurrentEvents(NSString *path) {
 }
 + (void)appendEvent:(NSString *)event details:(id)details kind:(NSString *)kind {
     @try { @synchronized(self) {
-        NSString *path=[self pathForKind:kind];if(!path) return;
-        int descriptor=Lock(path);if(descriptor<0) return;
-        @try {
-            ImportLegacy(path,kind);
-            NSMutableArray *events=CurrentEvents(path);
-            [events addObject:Event(event,details)];
-            NSData *bytes=Encode(events);
-            if(bytes.length>LogLimit) {
-                NSArray *previous=[events subarrayWithRange:NSMakeRange(0,events.count-1)];
-                NSData *old=Encode(previous);
-                if(old.length<=LogLimit && ![old writeToFile:OldPath(path) atomically:YES]) return;
-                bytes=Encode(@[events.lastObject]);
-            }
-            if(bytes.length<=LogLimit) [bytes writeToFile:path atomically:YES];
-        } @finally { Unlock(descriptor); }
+        if(![self pathForKind:kind]) return;
+        NSMutableArray *buffer=Pending()[kind];
+        if(!buffer) buffer=Pending()[kind]=[NSMutableArray array];
+        [buffer addObject:Event(event,details)];
+        static dispatch_once_t exitOnce;
+        dispatch_once(&exitOnce, ^{ atexit(FlushAtExit); });
+        if(buffer.count>=FlushCount) {
+            FlushKind(kind);
+        } else if(!FlushScheduled) {
+            FlushScheduled=YES;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,FlushDelay),
+                dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+                @try { @synchronized([LCOrbitLog class]) {
+                    FlushScheduled=NO;
+                    FlushAll();
+                } } @catch(NSException *exception) { /* Logging must never break the guest. */ }
+            });
+        }
     } } @catch(NSException *exception) { /* Logging must never break the guest. */ }
 }
 + (NSData *)dataForKind:(NSString *)kind {
     @try { @synchronized(self) {
         NSString *path=[self pathForKind:kind];if(!path) return Encode(@[]);
+        FlushKind(kind);   // buffered records must be visible to the very next read
         int descriptor=Lock(path);if(descriptor<0) return Encode(@[]);
         @try {
             ImportLegacy(path,kind);
@@ -180,6 +257,8 @@ static NSMutableArray *CurrentEvents(NSString *path) {
 + (void)clearKind:(NSString *)kind {
     @try { @synchronized(self) {
         NSString *path=[self pathForKind:kind];if(!path) return;
+        // Clearing removes history, so records still waiting in the buffer go too.
+        [Pending()[kind] removeAllObjects];
         int descriptor=Lock(path);if(descriptor<0) return;
         @try {
             if([Encode(@[]) writeToFile:path atomically:YES]) {

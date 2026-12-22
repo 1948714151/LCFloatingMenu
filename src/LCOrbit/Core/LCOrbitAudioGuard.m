@@ -16,13 +16,24 @@ static BOOL AGBool(NSString *key,BOOL fallback) {
 
 // The caller's image plus offset goes into the runtime log so an unexpected
 // audio transition can be traced back to its source; symbols are stripped anyway.
+// A handful of call sites log repeatedly; resolving one return address to its
+// image+offset once keeps dladdr out of the per-event path. The same address
+// always maps to the same label, so recorded contents are unchanged.
 static NSString *AGCaller(void *address) {
+    if(!address) return @"unknown";
+    static NSCache *cache;static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache=[NSCache new]; });
+    NSNumber *key=@((uintptr_t)address);
+    NSString *cached=[cache objectForKey:key];
+    if(cached) return cached;
     Dl_info info;
-    if(address && dladdr(address,&info) && info.dli_fname && info.dli_fbase)
-        return [NSString stringWithFormat:@"%@+0x%llx",
+    NSString *result=@"unknown";
+    if(dladdr(address,&info) && info.dli_fname && info.dli_fbase)
+        result=[NSString stringWithFormat:@"%@+0x%llx",
                 [NSString stringWithUTF8String:info.dli_fname].lastPathComponent,
                 (unsigned long long)((uintptr_t)address-(uintptr_t)info.dli_fbase)];
-    return @"unknown";
+    [cache setObject:result forKey:key];
+    return result;
 }
 
 static void AGLog(NSString *event,NSDictionary *details) {
