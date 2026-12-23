@@ -28,23 +28,25 @@
             if([seen containsObject:key]) continue;
             [seen addObject:key];
         }
-        UIImage *icon=FMWheelIconForTask(task);
-        if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
         // v1.3.5: 在跑的任务带绿点标记（LCOrbitWheel 在图标右上角画状态圆点）。
-        [live addObject:@{@"icon":icon,@"title":task[@"title"]?:@"",@"payload":task,@"running":@YES}];
+        [live addObject:@{@"title":task[@"title"]?:@"",@"payload":task,@"running":@YES}];
     }
     // Apps that are not up yet, so the ring can launch something new.
     NSMutableArray *idle=[NSMutableArray array];
-    for(NSDictionary *app in [LCOrbitGuestService installedApps]) {
+    // v1.3.18.34: the wheel used to run a fresh inventory scan even though every
+    // other drawer page shares the 1.5s snapshot, and it loaded every installed
+    // app's icon even though at most 23 slots are shown. Opening the wheel or
+    // dragging a count slider therefore did hundreds of file reads on the main
+    // thread. Use the invalidated snapshot and fill in icons only for the final
+    // visible entries below.
+    for(NSDictionary *app in InstalledAppsCached()) {
         if(![app[@"launchable"] boolValue]) continue;
         NSString *key=app[@"path"];
         if([key isKindOfClass:NSString.class]&&key.length) {
             if([seen containsObject:key]) continue;
             [seen addObject:key];
         }
-        UIImage *icon=FMWheelIconForTask(app);
-        if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
-        [idle addObject:@{@"icon":icon,@"title":app[@"title"]?:@"",@"payload":app}];
+        [idle addObject:@{@"title":app[@"title"]?:@"",@"payload":app}];
     }
     // v1.3.18.24 重写排位：整条顺序 = 收藏（固定位）→ 最近使用（MRU）→ 其余
     // （抽屉顺序）。内圈取前 want 个、外圈取接下来的 outerCount 个，都是
@@ -165,6 +167,19 @@
     }
     // No desktop glyph in the ring: the pull past the outer line is the only
     // way to go home now.
+    // v1.3.18.34: decode icons after the layout has decided which entries the
+    // wheel actually shows. A short wheel no longer pays for the whole inventory
+    // nor for the long list of MRU/favorites that could not fit.
+    for(NSUInteger i=0;i<items.count;i++) {
+        NSDictionary *item=items[i];
+        if(![item isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *payload=[item[@"payload"] isKindOfClass:NSDictionary.class]?item[@"payload"]:nil;
+        UIImage *icon=payload?FMWheelIconForTask(payload):nil;
+        if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
+        NSMutableDictionary *shown=[item mutableCopy];
+        shown[@"icon"]=icon;
+        items[i]=shown;
+    }
     return items;
 }
 - (void)activateWheelTask:(NSDictionary *)task {
@@ -483,4 +498,3 @@
 }
 
 @end
-

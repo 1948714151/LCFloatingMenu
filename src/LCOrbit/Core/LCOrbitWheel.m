@@ -103,6 +103,10 @@ static const NSInteger kWheelRunDotTag = 9405;
 @property(nonatomic) CGFloat outerScale;
 @property(nonatomic) CGFloat outerHalfAngle;
 @property(nonatomic) NSInteger outerArcCount;
+// v1.3.18.34: index → ring ordinal, computed once per layout. updatePoint used
+// to recount the items from zero for every icon on every touch move (O(n²)).
+@property(nonatomic, copy) NSArray<NSNumber *> *arcOrdinals;
+@property(nonatomic, copy) NSArray<NSNumber *> *outerOrdinals;
 @property(nonatomic) NSInteger lastHapticIndex;
 @property(nonatomic) CFTimeInterval lastHapticAt;
 @property(nonatomic, readwrite) BOOL iconSizeCapped;
@@ -232,11 +236,22 @@ static const NSInteger kWheelRunDotTag = 9405;
     self.dockIndex = -1;
     self.arcCount = 0;
     self.outerArcCount = 0;
+    NSMutableArray<NSNumber *> *arcOrdinals=[NSMutableArray arrayWithCapacity:(NSUInteger)count];
+    NSMutableArray<NSNumber *> *outerOrdinals=[NSMutableArray arrayWithCapacity:(NSUInteger)count];
+    NSInteger innerSeen=0, outerSeen=0;
     for(NSInteger i = 0; i < count; i++) {
-        if([self.items[(NSUInteger)i][@"dock"] boolValue]) self.dockIndex = i;
-        else if([self.items[(NSUInteger)i][@"ring"] boolValue]) self.outerArcCount++;
+        BOOL dock=[self.items[(NSUInteger)i][@"dock"] boolValue];
+        BOOL ring=[self.items[(NSUInteger)i][@"ring"] boolValue];
+        [arcOrdinals addObject:@(innerSeen)];
+        [outerOrdinals addObject:@(outerSeen)];
+        if(dock) self.dockIndex = i;
+        else if(ring) self.outerArcCount++;
         else self.arcCount++;
+        if(ring) outerSeen++;
+        if(!dock && !ring) innerSeen++;
     }
+    self.arcOrdinals=arcOrdinals;
+    self.outerOrdinals=outerOrdinals;
     // v1.3.4: the second ring. The outer arc is the same shape scaled up; the
     // scale is what the screen could afford. Horizontal room comes from the
     // bead's x distance to the far screen edge against the outer span; the
@@ -579,6 +594,8 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
 }
 
 - (NSInteger)arcOrdinalForIndex:(NSInteger)index {
+    if(index >= 0 && index < (NSInteger)self.arcOrdinals.count)
+        return self.arcOrdinals[(NSUInteger)index].integerValue;
     NSInteger ordinal = 0;
     for(NSInteger i = 0; i < index && i < (NSInteger)self.items.count; i++)
         if(![self.items[(NSUInteger)i][@"dock"] boolValue] && ![self.items[(NSUInteger)i][@"ring"] boolValue]) ordinal++;
@@ -598,6 +615,8 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
 
 // v1.3.4: the outer ring's own ordinals, over the @"ring"-marked items.
 - (NSInteger)outerOrdinalForIndex:(NSInteger)index {
+    if(index >= 0 && index < (NSInteger)self.outerOrdinals.count)
+        return self.outerOrdinals[(NSUInteger)index].integerValue;
     NSInteger ordinal = 0;
     for(NSInteger i = 0; i < index && i < (NSInteger)self.items.count; i++)
         if([self.items[(NSUInteger)i][@"ring"] boolValue]) ordinal++;
@@ -777,28 +796,31 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     [CATransaction commit];
 }
 
+- (void)applyHoverAtIndex:(NSInteger)index selected:(BOOL)selected {
+    if(index < 0 || index >= (NSInteger)self.iconViews.count) return;
+    UIImageView *image = self.iconViews[(NSUInteger)index];
+    // v1.3.8: 缩放打容器——绿点跟着图标角一起长（同系统角标的按压行为）；
+    // 阴影留在图标自己的层上（轮廓跟着圆角走）。
+    UIView *holder = (index < (NSInteger)self.iconHolders.count) ? self.iconHolders[(NSUInteger)index] : nil;
+    CGFloat scale = selected ? 1.5 : 1;
+    [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        if(holder) holder.transform = CGAffineTransformMakeScale(scale, scale);
+        image.alpha = 1;
+    } completion:nil];
+    image.layer.shadowColor = UIColor.blackColor.CGColor;
+    image.layer.shadowOpacity = selected ? .32 : 0;
+    image.layer.shadowRadius = selected ? 10 : 0;
+    image.layer.shadowOffset = CGSizeMake(0, selected ? 5 : 0);
+}
 - (void)reflectHover:(NSInteger)index {
+    NSInteger previous = self.hoverIndex;
     _hoverIndex = index;
-    NSInteger count = self.iconViews.count;
-    for(NSInteger i = 0; i < count; i++) {
-        UIImageView *image = self.iconViews[i];
-        // v1.3.8: 缩放打容器——绿点跟着图标角一起长（同系统角标的按压行为）；
-        // 阴影留在图标自己的层上（轮廓跟着圆角走）。
-        UIView *holder = (i < (NSInteger)self.iconHolders.count) ? self.iconHolders[(NSUInteger)i] : nil;
-        BOOL selected = (i == index);
-        // Only the icon under the finger grows. Everything keeps normal
-        // brightness, so the ring never looks dimmed.
-        CGFloat scale = selected ? 1.5 : 1;
-        [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
-            if(holder) holder.transform = CGAffineTransformMakeScale(scale, scale);
-            image.alpha = 1;
-        } completion:nil];
-        image.layer.shadowColor = UIColor.blackColor.CGColor;
-        image.layer.shadowOpacity = selected ? .32 : 0;
-        image.layer.shadowRadius = selected ? 10 : 0;
-        image.layer.shadowOffset = CGSizeMake(0, selected ? 5 : 0);
-    }
+    // v1.3.18.34: only the icon leaving the hover and the one entering it
+    // change. Rebuilding n simultaneous UIView animations + shadow updates on
+    // every hover made a finger sweep over the ring do n times the needed work.
+    if(previous >= 0 && previous != index) [self applyHoverAtIndex:previous selected:NO];
+    if(index >= 0 && index != previous) [self applyHoverAtIndex:index selected:YES];
     if(index >= 0) [self fireHoverHaptic];
 }
 

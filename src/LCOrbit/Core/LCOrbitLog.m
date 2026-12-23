@@ -7,6 +7,7 @@
 #import <fcntl.h>
 #import <unistd.h>
 #import <stdlib.h>
+#import <time.h>
 
 @interface LCOrbitStorage (LogDirectory)
 + (nullable NSString *)rootPath;
@@ -40,9 +41,20 @@ static NSDictionary *Event(NSString *event,id details) {
     // date formatter per event cost more than formatting the date. Callers hold
     // the class lock; the accessor is guarded anyway.
     static NSISO8601DateFormatter *format;static dispatch_once_t once;
+    static time_t cachedSecond;static NSString *cachedStamp;
     dispatch_once(&once, ^{ format=[NSISO8601DateFormatter new]; });
     NSString *stamp;
-    @synchronized(format) { stamp=[format stringFromDate:NSDate.date]; }
+    // v1.3.18.34: the formatter has whole-second resolution. A burst of log
+    // events (the normal case for lifecycle/gesture traces) shares one stored
+    // string instead of going through ICU once per record.
+    @synchronized(format) {
+        time_t second=time(NULL);
+        if(!cachedStamp || second!=cachedSecond) {
+            NSString *fresh=[format stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)second]];
+            if(fresh) { cachedStamp=fresh;cachedSecond=second; }
+        }
+        stamp=cachedStamp?:@"";
+    }
     NSString *guest=[LCOrbitHost guestIdentifier]?:@"unknown";
     NSMutableDictionary *record=[@{@"timestamp":stamp,
         @"guestID":guest,@"context":[LCOrbitHost isHostUI]?@"lc-host":@"guest",
