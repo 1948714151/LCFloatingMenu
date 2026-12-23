@@ -1,0 +1,4 @@
+1.3.18.33: 修轮盘拖到左侧后弧线反向
+
+- LCOrbitWheel 三条弧线（ringPath/outerRingPath/homeArcPathAtRadius）的画弧方向参数 clockwise:self.facingLeft 在左半屏画成反向大弧（45° 跟手黄弧变 315°），统一改为 clockwise:YES（短弧方向，起止角已按朝向定好，方向不再跟随翻转）
+- 图标排位/手势/设置项/右手侧表现不变

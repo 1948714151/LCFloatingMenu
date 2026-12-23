@@ -397,7 +397,7 @@ static const NSInteger kWheelRunDotTag = 9405;
                                                          radius:self.radius
                                                      startAngle:self.baseAngle - self.halfAngle
                                                        endAngle:self.baseAngle + self.halfAngle
-                                                      clockwise:self.facingLeft];
+                                                      clockwise:YES];
     if(self.belly != 1) {
         CGAffineTransform squash = CGAffineTransformMake(self.belly, 0, 0, 1,
                                                           self.center.x * (1 - self.belly), 0);
@@ -416,7 +416,7 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
                                                          radius:r
                                                      startAngle:angle - halfSpan
                                                        endAngle:angle + halfSpan
-                                                      clockwise:self.facingLeft];
+                                                      clockwise:YES];
     // v1.3: the desktop strip follows the same belly squash as the ring, so
     // the yellow arc keeps its distance from the icons on both axes.
     if(self.belly != 1) {
@@ -484,7 +484,7 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
                                                          radius:self.radius * self.outerScale
                                                      startAngle:self.baseAngle - self.outerHalfAngle
                                                        endAngle:self.baseAngle + self.outerHalfAngle
-                                                      clockwise:self.facingLeft];
+                                                      clockwise:YES];
     if(self.belly != 1) {
         CGAffineTransform squash = CGAffineTransformMake(self.belly, 0, 0, 1,
                                                           self.center.x * (1 - self.belly), 0);
