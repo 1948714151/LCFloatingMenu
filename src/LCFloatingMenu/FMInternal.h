@@ -22,6 +22,24 @@
 extern const CGFloat FMEdgeHandleHitWidth;
 extern const CGFloat FMEdgeHandleHitHeight;
 
+// 轮盘滑杆的 tag。这些值会在设置页、设置子页和预览分发之间传递，集中定义
+// 后新增滑杆或调整一个范围时不必在三处同步一串魔法数字。
+typedef NS_ENUM(NSInteger, FMWheelSliderTag) {
+    FMWheelSliderTagItemCount = 39,
+    FMWheelSliderTagReach = 40,
+    FMWheelSliderTagSpan = 41,
+    FMWheelSliderTagBulge = 42,
+    FMWheelSliderTagArcGap = 43,
+    FMWheelSliderTagIconSize = 44,
+    FMWheelSliderTagOuterCount = 62,
+};
+
+static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
+    return tag == FMWheelSliderTagItemCount ||
+           (tag >= FMWheelSliderTagReach && tag <= FMWheelSliderTagIconSize) ||
+           tag == FMWheelSliderTagOuterCount;
+}
+
 // ---------------------------------------------------------------------------
 // 设置页控制器接口（原 LCFloatingMenu.m 内部声明）
 @interface FMSettingsRootController : UIViewController <UIDocumentPickerDelegate>
@@ -510,4 +528,3 @@ extern const CGFloat FMEdgeHandleHitHeight;
 // v1.3.2: backdrop 属性已删（全库无赋值点，applyBackdrop 恒空操作的残留）。
 @property(nonatomic,assign) NSInteger openGroup;
 @end
-

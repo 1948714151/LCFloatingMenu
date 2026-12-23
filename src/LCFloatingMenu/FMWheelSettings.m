@@ -251,25 +251,25 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     UIWindow *win=self.view.window?:manager.window;
     NSDictionary *shape=[manager wheelShapeValues];
     [self add:[self wheelRow:manager title:@"伸展距离" key:FMHandleKey(win,@"wheelReach") min:60 max:260
-                          def:[shape[@"reach"] doubleValue] tag:40
+                          def:[shape[@"reach"] doubleValue] tag:FMWheelSliderTagReach
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}
                           hint:@"按住拖动，转盘实时伸远收近；张开的宽度和弧的鼓度不变"]
         to:rows group:FMWheelGroupShape];
     [self add:[self wheelRow:manager title:@"张开宽度" key:FMHandleKey(win,@"wheelSpan") min:80 max:520
-                          def:[shape[@"span"] doubleValue] tag:41
+                          def:[shape[@"span"] doubleValue] tag:FMWheelSliderTagSpan
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 点",v];}
                           hint:@"按住拖动，两边图标实时上下张开收拢；伸出的距离和鼓度不变"]
         to:rows group:FMWheelGroupShape];
     [self add:[self wheelRow:manager title:@"弧的鼓度" key:FMHandleKey(win,@"wheelBulge") min:6 max:220
-                          def:[shape[@"bulge"] doubleValue] tag:42
+                          def:[shape[@"bulge"] doubleValue] tag:FMWheelSliderTagBulge
                        format:^NSString *(CGFloat v){return [manager wheelBulgeText:v];}
                           hint:@"按住拖动，弧中间实时鼓起压平；到伸展距离就是半圆（最胖）"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:0 max:64 def:0 tag:44
+    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:0 max:64 def:0 tag:FMWheelSliderTagIconSize
                        format:^NSString *(CGFloat v){return [manager wheelIconSizeText:v];}
                           hint:@"最左边是跟随转盘；往右是固定点数，圆弧不变、只有图标变。放不下时自动停在最大值"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:30 max:200 def:FMHandleFloat(win,@"wheelArcGap",48) tag:43
+    [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:30 max:200 def:FMHandleFloat(win,@"wheelArcGap",48) tag:FMWheelSliderTagArcGap
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"离圈 %.0f 点",v];}
                           hint:@"按住拖动，屏幕上的黄弧会跟着内外移动；数值越小越贴近图标"]
         to:rows group:FMWheelGroupShape];
@@ -281,7 +281,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     UIWindow *win=self.view.window?:manager.window;
     // v1.3.12: 内圈 3-9（默认 5——图标更大更精致；旧值 4/8 夹进新范围，
     // 老配置不用改）。0 = 自动在左端（外圈疏密度跟内圈走）。
-    [self add:[self valueRow:manager title:@"轮盘应用数" key:FMHandleKey(win,@"wheelItemCount") min:3 max:9 def:FMHandleFloat(win,@"wheelItemCount",5) tag:39
+    [self add:[self valueRow:manager title:@"轮盘应用数" key:FMHandleKey(win,@"wheelItemCount") min:3 max:9 def:FMHandleFloat(win,@"wheelItemCount",5) tag:FMWheelSliderTagItemCount
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 个",v];}]
         to:rows group:FMWheelGroupBehavior];
     [self add:[self switchRow:manager title:@"第二圈应用（更多应用上外圈）" key:FMHandleKey(win,@"wheelOuterEnabled") def:YES tag:61]
@@ -410,7 +410,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     UIStackView *s=[UIStackView new];
     s.axis=UILayoutConstraintAxisVertical;
     s.alignment=UIStackViewAlignmentFill;
-    [manager settingValueSlider:s title:@"第二圈应用数" key:FMHandleKey(self.view.window?:manager.window,@"wheelOuterCount") min:0 max:14 def:FMHandleFloat(self.view.window?:manager.window,@"wheelOuterCount",0) tag:62
+    [manager settingValueSlider:s title:@"第二圈应用数" key:FMHandleKey(self.view.window?:manager.window,@"wheelOuterCount") min:0 max:14 def:FMHandleFloat(self.view.window?:manager.window,@"wheelOuterCount",0) tag:FMWheelSliderTagOuterCount
                          format:^NSString *(CGFloat v){
         if(v<0.5) return @"自动";
         return [NSString stringWithFormat:@"%.0f 个",v];
@@ -427,7 +427,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 
 // 外圈滑杆拖动中：实时刷预览（双圈跟着变）+ 标签（自动/N 个）。
 - (void)outerSliderLive:(UISlider *)slider {
-    if(slider.tag!=62) return;
+    if(slider.tag!=FMWheelSliderTagOuterCount) return;
     [[FMManager shared] updateWheelPreviewForSlider:slider value:slider.value];
 }
 

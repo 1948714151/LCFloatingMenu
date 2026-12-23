@@ -1,6 +1,46 @@
 // FMManager+Wheel.m — 转盘：条目生成、任务激活、转盘预览与尺寸设置。
-// 纯搬家文件：方法体与 1.0.94 完全一致，实例变量和方法声明见 FMInternal.h。
+// 实例变量和方法声明见 FMInternal.h。
 #import "FMInternal.h"
+
+// ordered 中从 start 起的 count 个条目，按「头一个居中、其后先下后上交替
+// 向外」铺成一条弧。返回数组的下标是屏幕上的槽位。两侧放不下时折回另一
+// 端；奇数条目的正中始终唯一。内外圈共用这一份排布，避免两段公式各自漂移。
+static NSMutableArray *FMWheelCenteredArc(NSArray *ordered, NSInteger start, NSInteger count) {
+    NSMutableArray *arc=[NSMutableArray arrayWithCapacity:(NSUInteger)count];
+    for(NSInteger i=0;i<count;i++) [arc addObject:[NSNull null]];
+    NSInteger centre=count/2;
+    for(NSInteger i=0;i<count;i++) {
+        NSInteger steps=(i+1)/2;
+        NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps);
+        NSInteger slot=centre+offset;
+        while(slot<0) slot+=count;
+        while(slot>=count) slot-=count;
+        arc[(NSUInteger)slot]=ordered[(NSUInteger)(start+i)];
+    }
+    return arc;
+}
+
+// 轮盘条目只带任务/应用数据；图标按排位结果解码，未显示的条目不碰磁盘。
+// 没有可用图标时保留占位，槽位不会因为图标失败而消失。
+static void FMWheelAttachIcons(NSMutableArray *items) {
+    for(NSUInteger i=0;i<items.count;i++) {
+        NSDictionary *item=items[i];
+        if(![item isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *payload=[item[@"payload"] isKindOfClass:NSDictionary.class]?item[@"payload"]:nil;
+        UIImage *icon=payload?FMWheelIconForTask(payload):nil;
+        if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
+        NSMutableDictionary *shown=[item mutableCopy];
+        shown[@"icon"]=icon;
+        items[i]=shown;
+    }
+}
+
+// 在跑任务多带一个 running 标记（绿点）；普通库存条目不写这个键。
+static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL running) {
+    NSMutableDictionary *item=[@{@"title":title?:@"",@"payload":payload} mutableCopy];
+    if(running) item[@"running"]=@YES;
+    return item;
+}
 
 @implementation FMManager (Wheel)
 
@@ -29,7 +69,7 @@
             [seen addObject:key];
         }
         // v1.3.5: 在跑的任务带绿点标记（LCOrbitWheel 在图标右上角画状态圆点）。
-        [live addObject:@{@"title":task[@"title"]?:@"",@"payload":task,@"running":@YES}];
+        [live addObject:FMWheelPoolItem(task[@"title"],task,YES)];
     }
     // Apps that are not up yet, so the ring can launch something new.
     NSMutableArray *idle=[NSMutableArray array];
@@ -46,7 +86,7 @@
             if([seen containsObject:key]) continue;
             [seen addObject:key];
         }
-        [idle addObject:@{@"title":app[@"title"]?:@"",@"payload":app}];
+        [idle addObject:FMWheelPoolItem(app[@"title"],app,NO)];
     }
     // v1.3.18.24 重写排位：整条顺序 = 收藏（固定位）→ 最近使用（MRU）→ 其余
     // （抽屉顺序）。内圈取前 want 个、外圈取接下来的 outerCount 个，都是
@@ -112,19 +152,7 @@
     //（slot+1 侧渲染在正中下方；LCOrbitWheel v1.3.18.29 已统一左右把手的上下方向）。
     // v1.3.7 的折回保留：一侧放不下折回另一端，奇数永不绕。
     NSInteger chainUsed=MIN((NSInteger)ordered.count,want);
-    NSMutableArray *items=[NSMutableArray arrayWithCapacity:ordered.count];
-    for(NSInteger i=0;i<chainUsed;i++) [items addObject:[NSNull null]];
-    {
-        NSInteger centre=chainUsed/2;
-        for(NSInteger i=0;i<chainUsed;i++) {
-            NSInteger steps=(i+1)/2;                        // 离中心的距离
-            NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps); // 次新向下、再次向上（v1.3.18.29 屏幕口径）
-            NSInteger slot=centre+offset;
-            while(slot<0) slot+=chainUsed;                  // 溢出折回另一端
-            while(slot>=chainUsed) slot-=chainUsed;
-            items[(NSUInteger)slot]=ordered[(NSUInteger)i];
-        }
-    }
+    NSMutableArray *items=FMWheelCenteredArc(ordered,0,chainUsed);
     // v1.3.4: 第二圈。开关关着就到此为止（单圈）。
     // v1.3.18.24: 外圈直接接在内圈后面从 ordered 取——内圈用掉的条目在外圈
     // 不可能再出现（旧版重新遍历 idle，内圈应用会原样再上外圈 → 重复 bug）。
@@ -144,19 +172,7 @@
             outerCount=(NSInteger)Clamp((CGFloat)outerPref,6,14);
         outerCount=MAX(outerCount,want+2);
         NSInteger outerUsed=MIN((NSInteger)ordered.count-chainUsed,outerCount);
-        NSMutableArray *outer=[NSMutableArray array];
-        for(NSInteger i=0;i<outerUsed;i++) [outer addObject:[NSNull null]];
-        {
-            NSInteger centre=outerUsed/2;
-            for(NSInteger i=0;i<outerUsed;i++) {
-                NSInteger steps=(i+1)/2;
-                NSInteger offset=(i==0)?0:((i%2==1)?steps:-steps);
-                NSInteger slot=centre+offset;
-                while(slot<0) slot+=outerUsed;
-                while(slot>=outerUsed) slot-=outerUsed;
-                outer[(NSUInteger)slot]=ordered[(NSUInteger)(chainUsed+i)];
-            }
-        }
+        NSArray *outer=FMWheelCenteredArc(ordered,chainUsed,outerUsed);
         // 标记并追加：外圈条目带 @"ring":@YES，LCOrbitWheel 按此上第二圈
         // （数组顺序 = 弧上端到下端，正中即数组中点；v1.3.18.29 起两种朝向都成立）。
         for(NSDictionary *item in outer) {
@@ -170,16 +186,7 @@
     // v1.3.18.34: decode icons after the layout has decided which entries the
     // wheel actually shows. A short wheel no longer pays for the whole inventory
     // nor for the long list of MRU/favorites that could not fit.
-    for(NSUInteger i=0;i<items.count;i++) {
-        NSDictionary *item=items[i];
-        if(![item isKindOfClass:NSDictionary.class]) continue;
-        NSDictionary *payload=[item[@"payload"] isKindOfClass:NSDictionary.class]?item[@"payload"]:nil;
-        UIImage *icon=payload?FMWheelIconForTask(payload):nil;
-        if(!icon) icon=[UIImage systemImageNamed:@"app.fill"];
-        NSMutableDictionary *shown=[item mutableCopy];
-        shown[@"icon"]=icon;
-        items[i]=shown;
-    }
+    FMWheelAttachIcons(items);
     return items;
 }
 - (void)activateWheelTask:(NSDictionary *)task {
@@ -386,22 +393,22 @@
     if(!wheel.isActive || !wheel.previewMode) return;
     // v1.3: the three shape sliders re-lay the running wheel out in place —
     // the dragged one changes, the other two hold their stored values.
-    if(slider.tag==40 || slider.tag==41 || slider.tag==42) {
+    if(slider.tag==FMWheelSliderTagReach || slider.tag==FMWheelSliderTagSpan || slider.tag==FMWheelSliderTagBulge) {
         NSDictionary *shape=[self wheelShapeValues];
         CGFloat reach=[shape[@"reach"] doubleValue];
         CGFloat span=[shape[@"span"] doubleValue];
         CGFloat bulge=[shape[@"bulge"] doubleValue];
-        if(slider.tag==40) reach=value;
-        else if(slider.tag==41) span=value;
+        if(slider.tag==FMWheelSliderTagReach) reach=value;
+        else if(slider.tag==FMWheelSliderTagSpan) span=value;
         else bulge=value;
         [wheel setShapeLiveReach:reach span:span bulge:bulge];
         return;
     }
-    if(slider.tag==43) {
+    if(slider.tag==FMWheelSliderTagArcGap) {
         [wheel setHomeGapLive:Clamp(value,30,200)];
         return;
     }
-    if(slider.tag==44) {
+    if(slider.tag==FMWheelSliderTagIconSize) {
         [wheel setIconSizeLive:Clamp(value,0,64)];
         return;
     }
@@ -415,8 +422,8 @@
     NSInteger inner=(NSInteger)value;
     NSInteger outer=-1;
     UISlider *companion=nil;
-    if(slider.tag==39 || slider.tag==62) {
-        NSInteger companionTag=(slider.tag==39)?62:39;
+    if(slider.tag==FMWheelSliderTagItemCount || slider.tag==FMWheelSliderTagOuterCount) {
+        NSInteger companionTag=(slider.tag==FMWheelSliderTagItemCount)?FMWheelSliderTagOuterCount:FMWheelSliderTagItemCount;
         companion=(UISlider *)[self.settingsScreen viewWithTag:companionTag];
         if([companion isKindOfClass:UISlider.class] && companion.tracking)
             outer=(NSInteger)round(companion.value);

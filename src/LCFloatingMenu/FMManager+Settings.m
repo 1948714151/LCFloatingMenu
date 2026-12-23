@@ -372,7 +372,7 @@
     // v1.3.4: 本分支从 22 行瘦身——把手样式/停手淡化/转盘形状/转盘行为（含
     // 第二圈、向内拉回桌面、显示形式）整组搬进「轮盘设置」子页（微珠侧边栏
     // 同款手风琴），翻不过来的问题在子页里一次展开一组地解决。
-    [self settingValueSlider:s title:@"转盘应用数" key:FMHandleKey(self.settingsWindow?:self.window,@"wheelItemCount") min:4 max:8 def:FMHandleFloat(self.settingsWindow?:self.window,@"wheelItemCount",6) tag:39
+    [self settingValueSlider:s title:@"转盘应用数" key:FMHandleKey(self.settingsWindow?:self.window,@"wheelItemCount") min:4 max:8 def:FMHandleFloat(self.settingsWindow?:self.window,@"wheelItemCount",6) tag:FMWheelSliderTagItemCount
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f 个",v];}];
     [self spacer:s size:10];
     [self addRow:FMSettingsNavigationRow(@"轮盘设置",@"把手样式、停手淡化、转盘形状与第二圈、向内拉回桌面",
@@ -475,7 +475,7 @@
     slider.continuous=NO; // One write when the thumb lands, not on every frame.
     slider.tintColor=FMAccent();
     [slider addTarget:self action:@selector(valueSliderChanged:) forControlEvents:UIControlEventValueChanged];
-    if(tag==39) {
+    if(tag==FMWheelSliderTagItemCount) {
         // The app-count slider shows the live wheel too, so every stop must
         // arrive while the thumb is still down.
         slider.continuous=YES;
@@ -500,30 +500,30 @@
     if(tag==29) return [NSString stringWithFormat:@"%.0f 分钟",value];
     // v1.3: the shape sliders all read in points; the bulge names the
     // semicircle ceiling when it gets there.
-    if(tag==40) return [NSString stringWithFormat:@"%.0f 点",value];
-    if(tag==41) return [NSString stringWithFormat:@"%.0f 点",value];
-    if(tag==42) return [self wheelBulgeText:value];
-    if(tag==43) return [NSString stringWithFormat:@"离圈 %.0f 点",value];
-    if(tag==44) return [self wheelIconSizeText:value];
+    if(tag==FMWheelSliderTagReach) return [NSString stringWithFormat:@"%.0f 点",value];
+    if(tag==FMWheelSliderTagSpan) return [NSString stringWithFormat:@"%.0f 点",value];
+    if(tag==FMWheelSliderTagBulge) return [self wheelBulgeText:value];
+    if(tag==FMWheelSliderTagArcGap) return [NSString stringWithFormat:@"离圈 %.0f 点",value];
+    if(tag==FMWheelSliderTagIconSize) return [self wheelIconSizeText:value];
     // v1.3.1: 把手样式 + 停手自动淡化。
     if(tag==55||tag==56) return [NSString stringWithFormat:@"%.0f 点",value];
     if(tag==57||tag==60) return [NSString stringWithFormat:@"%.0f%%",value*100];
     if(tag==59) return [NSString stringWithFormat:@"%.0f 秒",value];
-    if(tag==39) return [NSString stringWithFormat:@"%.0f 个",value];
+    if(tag==FMWheelSliderTagItemCount) return [NSString stringWithFormat:@"%.0f 个",value];
     // v1.3.4: 第二圈数量（实际下限 = 内圈+2，构建时夹紧）。
-    if(tag==62) return [NSString stringWithFormat:@"%.0f 个",value];
+    if(tag==FMWheelSliderTagOuterCount) return [NSString stringWithFormat:@"%.0f 个",value];
     // v1.3.14: 背景浓度（0-60%，显示成百分比）。
     if(tag==66 || tag==67) return [NSString stringWithFormat:@"%.0f%%",value*100];
     if(tag==46) return [NSString stringWithFormat:@"%.2f 秒",value];
     return [NSString stringWithFormat:@"%.0f 点",value];
 }
 - (NSString *)valueSliderKeyForTag:(NSInteger)tag {
-    if(tag==39) return @"wheelItemCount";
-    if(tag==40) return @"wheelReach";
-    if(tag==41) return @"wheelSpan";
-    if(tag==42) return @"wheelBulge";
-    if(tag==43) return @"wheelArcGap";
-    if(tag==44) return @"wheelIconSize";
+    if(tag==FMWheelSliderTagItemCount) return @"wheelItemCount";
+    if(tag==FMWheelSliderTagReach) return @"wheelReach";
+    if(tag==FMWheelSliderTagSpan) return @"wheelSpan";
+    if(tag==FMWheelSliderTagBulge) return @"wheelBulge";
+    if(tag==FMWheelSliderTagArcGap) return @"wheelArcGap";
+    if(tag==FMWheelSliderTagIconSize) return @"wheelIconSize";
     // v1.3.1: 把手样式 + 停手自动淡化。
     if(tag==55) return @"edgeHandleReach";
     if(tag==56) return @"edgeHandleLength";
@@ -531,7 +531,7 @@
     if(tag==59) return @"edgeHandleFadeDelay";
     if(tag==60) return @"edgeHandleFadedAlpha";
     // v1.3.4: 第二圈数量（轮盘行为分组）。
-    if(tag==62) return @"wheelOuterCount";
+    if(tag==FMWheelSliderTagOuterCount) return @"wheelOuterCount";
     // v1.3.14: 背景浓度（压暗/玻璃，0-60%）。
     // v1.3.5 修复前史：66/67 映射其实一直在；真正拖不动是上面的取整归零。
     if(tag==66) return @"wheelDimAlpha";
@@ -546,9 +546,8 @@
     // v1.3.18.2: 把手三滑杆横竖屏分套——落值写当前方向自己的键（竖屏原名，
     // 横屏 land. 前缀），跟手机方向走。v1.3.18.3: 扩到整套轮盘设置
     // （应用数/形状五滑杆/把手三滑杆/淡化两滑杆/第二圈数/背景浓度）。
-    if(slider.tag==39||(slider.tag>=40&&slider.tag<=44)||
-       slider.tag==55||slider.tag==56||slider.tag==57||
-       slider.tag==59||slider.tag==60||slider.tag==62||
+    if(FMIsWheelSliderTag(slider.tag)||slider.tag==55||slider.tag==56||slider.tag==57||
+       slider.tag==59||slider.tag==60||
        slider.tag==66||slider.tag==67)
         key=FMHandleKey(slider.window?:self.window,key);
     // 1.1.5: the hold-length slider steps in 0.05 s; 1.1.7: keep-alive minutes
@@ -559,7 +558,7 @@
     // 分支被 round(0.25)=0 归零——每次拖动值瞬间跳回 0。改百分比步进（同
     // 把手透明度），0.18→0.20、0.25→0.25 都落得准。
     CGFloat value=slider.tag==46 ? round(slider.value*20)/20
-               :(slider.tag==42 ? round(slider.value*20)/20
+               :(slider.tag==FMWheelSliderTagBulge ? round(slider.value*20)/20
                :(slider.tag==57||slider.tag==60 ? round(slider.value*100)/100
                :(slider.tag==66||slider.tag==67 ? round(slider.value*100)/100
                :(slider.tag==29 ? round(slider.value/5)*5 : round(slider.value)))));
@@ -574,15 +573,14 @@
     // v1.3.15: 浓度滑杆（66/67）不再走轮盘预览——按住时直接把效果纱铺满
     // 当前界面（FMWheelSettingsController 的 alphaSlider 三件套），看到
     // 的就是轮盘展开时背景的真实效果，不弹图标假轮盘。
-    if(slider.tag==39 || slider.tag==40 || slider.tag==41 || slider.tag==42
-       || slider.tag==43 || slider.tag==44 || slider.tag==62) {
+    if(FMIsWheelSliderTag(slider.tag)) {
         [self updateWheelPreviewForSlider:slider value:value];
         // Whether the icon size had to be cut depends on the ring and the app
         // count too, so its label is refreshed after any wheel slider moved.
         text.text=[self valueSliderTextForTag:slider.tag value:value];
         UILabel *iconLabel=(UILabel *)[self.settingsScreen viewWithTag:1244];
-        UISlider *iconSlider=(UISlider *)[self.settingsScreen viewWithTag:44];
-        if(iconLabel && slider.tag!=44 && [iconSlider isKindOfClass:UISlider.class])
+        UISlider *iconSlider=(UISlider *)[self.settingsScreen viewWithTag:FMWheelSliderTagIconSize];
+        if(iconLabel && slider.tag!=FMWheelSliderTagIconSize && [iconSlider isKindOfClass:UISlider.class])
             iconLabel.text=[self wheelIconSizeText:round(iconSlider.value)];
         if(slider.tracking) return;
     }
@@ -1299,4 +1297,3 @@
 }
 
 @end
-
