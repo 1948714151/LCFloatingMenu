@@ -314,7 +314,6 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic) NSUInteger selectedIndex;
 @property(nonatomic,weak) LCOrbitTaskCard *draggingCard, *reboundingCard;
 @property(nonatomic) CGFloat dragStartOffset;
-@property(nonatomic) BOOL closingTaskInPlace;
 @property(nonatomic,copy) NSString *lastDockVisibilityReason;
 - (void)stopAndRestore;
 - (void)animateDismissWithCompletion:(void(^)(void))completion;

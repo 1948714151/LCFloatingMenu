@@ -50,6 +50,7 @@ xcrun clang "$BUILD_COMMIT_FLAG" -arch arm64 -isysroot "$SDK" -miphoneos-version
     "$ROOT/LCFloatingMenu/FMManager+Wheel.m" \
     "$ROOT/LCFloatingMenu/FMSettingsRoot.m" \
     "$ROOT/LCFloatingMenu/FMSettingsSection.m" \
+    "$ROOT/LCFloatingMenu/FMSettingsComponents.m" \
     "$ROOT/LCFloatingMenu/FMDockPreview.m" \
     "$ROOT/LCFloatingMenu/FMDockSettings.m" \
     "$ROOT/LCFloatingMenu/FMWheelSettings.m" \

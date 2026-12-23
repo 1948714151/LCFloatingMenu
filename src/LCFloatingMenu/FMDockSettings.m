@@ -7,10 +7,7 @@
     self.title=@"侧边栏";
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.view.backgroundColor=FMThemeColor(FMColorBackground);
-    self.bodyRows=[NSMutableArray array];
-    self.groupStacks=[NSMutableArray array];
-    self.chevrons=[NSMutableArray array];
-    self.headers=[NSMutableArray array];
+    [self prepareAccordion];
     // Default closed to avoid visual clutter until the user chooses a group.
     self.openGroup=-1;
     FMDockPreviewView *preview=[FMDockPreviewView new];
@@ -119,40 +116,9 @@
 
 // ---- rows
 - (UIControl *)headerForGroup:(FMDockGroup)group {
-    NSArray<NSString *> *titles=@[@"回弹",@"微珠",@"透明度",@"展开栏"];
-    NSArray<NSString *> *symbols=@[@"arrow.left.and.right",@"capsule.portrait",@"circle.lefthalf.filled",@"square.grid.2x2"];
-    UIControl *row=[UIControl new];
-    row.tag=group;
-    UIImageSymbolConfiguration *regular=[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular];
-    UIImageSymbolConfiguration *small=[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
-    UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbols[group] withConfiguration:regular]];
-    icon.tintColor=FMThemeColor(FMColorText);
-    icon.contentMode=UIViewContentModeScaleAspectFit;
-    UILabel *title=FMDockLabelWithWeight(titles[group],16,UIFontWeightSemibold,FMThemeColor(FMColorText));
-    UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:small]];
-    chevron.tintColor=FMThemeColor(FMColorSecondary);
-    for(UIView *view in @[icon,title,chevron]) {
-        view.translatesAutoresizingMaskIntoConstraints=NO;
-        view.userInteractionEnabled=NO;
-        [row addSubview:view];
-    }
-    [NSLayoutConstraint activateConstraints:@[
-        [row.heightAnchor constraintEqualToConstant:52],
-        [icon.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:20],
-        [icon.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:26],
-        [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
-        [title.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [title.trailingAnchor constraintLessThanOrEqualToAnchor:chevron.leadingAnchor constant:-8],
-        [chevron.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-20],
-        [chevron.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
-    ]];
-    row.accessibilityLabel=titles[group];
-    row.accessibilityTraits=UIAccessibilityTraitButton;
-    [row addTarget:self action:@selector(headerTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [self.chevrons addObject:chevron];
-    [self.headers addObject:row];
-    return row;
+    return [self accordionHeaderForGroup:group
+        titles:@[@"回弹",@"微珠",@"透明度",@"展开栏"]
+        symbols:@[@"arrow.left.and.right",@"capsule.portrait",@"circle.lefthalf.filled",@"square.grid.2x2"]];
 }
 - (UIView *)sliderRow:(NSDictionary *)option {
     UILabel *title=FMDockLabelWithWeight(option[@"title"],14.5,UIFontWeightMedium,FMThemeColor(FMColorText));
@@ -379,46 +345,15 @@
         default: return YES;
     }
 }
-// Puts the rows of the open group that apply into their card, takes every other row out,
-// and turns the chevrons. Rows are added and removed rather than hidden: hiding the same
-// arranged subview twice leaves a stack view holding it at no height for good.
-- (void)applyVisibilityAnimated:(BOOL)animated {
-    void (^apply)(void)=^{
-        FMBeginPreferenceSnapshot();
-        for(UIStackView *rows in self.groupStacks)
-            while(rows.arrangedSubviews.count>1) [rows.arrangedSubviews.lastObject removeFromSuperview];
-        for(NSDictionary *entry in self.bodyRows) {
-            if([entry[@"group"] integerValue]!=self.openGroup) continue;
-            if(![self whenHolds:(FMDockWhen)[entry[@"when"] integerValue]]) continue;
-            UIStackView *rows=entry[@"stack"];
-            UIView *row=entry[@"view"];
-            row.alpha=1;
-            [rows addArrangedSubview:row];
-        }
-        FMEndPreferenceSnapshot();
-        for(NSUInteger index=0;index<self.chevrons.count;index++) {
-            BOOL open=(NSInteger)index==self.openGroup;
-            self.chevrons[index].transform=open?CGAffineTransformMakeRotation(M_PI_2):CGAffineTransformIdentity;
-            self.headers[index].accessibilityValue=open?@"已展开":@"已收起";
-        }
-        if(animated) [self.view layoutIfNeeded];
-    };
-    if(!animated) {
-        apply();
-        return;
-    }
-    [UIView animateWithDuration:.32 delay:0 usingSpringWithDamping:.9 initialSpringVelocity:0
-        options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
-        animations:apply completion:nil];
+- (void)accordionWillApplyVisibility { FMBeginPreferenceSnapshot(); }
+- (void)accordionDidApplyVisibility { FMEndPreferenceSnapshot(); }
+- (BOOL)accordionShowsEntry:(NSDictionary *)entry {
+    return [self whenHolds:(FMDockWhen)[entry[@"when"] integerValue]];
 }
 
 // ---- actions
 // Opening a group shows the state it is about: the tray group the open drawer, the rest the docked bead.
-- (void)headerTapped:(UIControl *)header {
-    NSInteger group=header.tag;
-    BOOL opening=self.openGroup!=group;
-    self.openGroup=opening?group:-1;
-    [self applyVisibilityAnimated:YES];
+- (void)accordionDidChangeOpenGroup:(NSInteger)group opening:(BOOL)opening {
     if(!opening) return;
     BOOL wantsOpen=group==FMDockGroupTray;
     [self.preview setOpen:wantsOpen animated:YES];
@@ -499,4 +434,3 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 @end
-

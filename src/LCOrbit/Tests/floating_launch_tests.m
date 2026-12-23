@@ -148,8 +148,6 @@ static void FMSyncSharedTweaks(void (^completion)(void)) {
 - (void)detachFromScene;
 - (void)persistAppsScroll;
 - (void)cancelAppearanceCheck;
-- (void)stopDropletPull;
-- (void)cancelDropletInteraction;
 - (void)draw;
 - (void)refreshUI;
 - (void)requestAppsRefresh;
@@ -165,8 +163,6 @@ static FMManager *Manager;
 + (instancetype)shared { return Manager; }
 - (void)persistAppsScroll {}
 - (void)cancelAppearanceCheck {}
-- (void)stopDropletPull {}
-- (void)cancelDropletInteraction {}
 - (void)draw {}
 - (void)refreshUI {}
 - (void)requestAppsRefresh {}

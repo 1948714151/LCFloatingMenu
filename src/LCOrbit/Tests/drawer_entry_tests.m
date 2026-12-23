@@ -50,7 +50,6 @@ typedef NSObject UIWindow;
 - (BOOL)usesAdaptiveDrawer { return Adaptive; }
 - (BOOL)presentAdaptiveDrawer { Presents++;self.isOpen=NO;return AdaptivePresentationSucceeds; }
 - (void)requestAppsRefresh { Refreshes++; }
-- (void)stopDropletPull {}
 - (void)endScrubAnimated:(BOOL)animated {}
 - (void)cancelOrbFade {}
 - (void)loadAppsScroll {}

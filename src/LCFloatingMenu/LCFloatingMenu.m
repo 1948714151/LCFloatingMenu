@@ -360,7 +360,6 @@
 - (void)detachFromScene {
     [self hideWheelPreview];
     _isPanning=NO;
-    [self stopDropletPull];
     _panOrb=nil;
     self.orbUpdateLine=nil;
     // v1.3.2: 与其他卸载路径（closeSettings/closePresentedSettings）对齐——
@@ -447,4 +446,3 @@
 }
 
 @end
-

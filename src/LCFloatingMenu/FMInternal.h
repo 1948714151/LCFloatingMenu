@@ -12,6 +12,7 @@
 //   - FMManager+UI.m（通用行/标签/堆叠工厂）
 //   - FMKit.h / FMKit.m：共享 C 助手；FMSystemHooks.m：系统钩子；
 //   - FMSettingsRoot.m / FMSettingsSection.m：设置首页与分页；
+//   - FMSettingsComponents.m：设置页共用滚动容器、子视图查找、手风琴基类；
 //   - FMDockPreview.m / FMDockSettings.m：侧栏（dock）预览与设置页；
 //   - LCFloatingMenuModule.m：注册到 LCOrbit 的模块入口。
 #import "FMKit.h"
@@ -40,6 +41,30 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
            tag == FMWheelSliderTagOuterCount;
 }
 
+UIScrollView *FMSettingsAddScrollView(UIViewController *owner);
+UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
+
+// 侧边栏和轮盘设置页共用的手风琴：分组行、展开状态、行的增删与动画。
+@interface FMSettingsAccordionController : UIViewController
+@property(nonatomic,strong) UIScrollView *scroll;
+@property(nonatomic,strong) UIStackView *stack;
+@property(nonatomic,strong) NSMutableArray<NSDictionary *> *bodyRows;
+@property(nonatomic,strong) NSMutableArray<UIStackView *> *groupStacks;
+@property(nonatomic,strong) NSMutableArray<UIImageView *> *chevrons;
+@property(nonatomic,strong) NSMutableArray<UIControl *> *headers;
+@property(nonatomic,assign) NSInteger openGroup;
+- (void)prepareAccordion;
+- (UIControl *)accordionHeaderForGroup:(NSInteger)group titles:(NSArray<NSString *> *)titles
+                               symbols:(NSArray<NSString *> *)symbols;
+- (void)applyVisibilityAnimated:(BOOL)animated;
+- (void)headerTapped:(UIControl *)header;
+// 两页的差异由子类覆盖这些钩子，主流程只保留一份。
+- (void)accordionWillApplyVisibility;
+- (void)accordionDidApplyVisibility;
+- (BOOL)accordionShowsEntry:(NSDictionary *)entry;
+- (void)accordionDidChangeOpenGroup:(NSInteger)group opening:(BOOL)opening;
+@end
+
 // ---------------------------------------------------------------------------
 // 设置页控制器接口（原 LCFloatingMenu.m 内部声明）
 @interface FMSettingsRootController : UIViewController <UIDocumentPickerDelegate>
@@ -54,7 +79,7 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 - (void)rebuild;
 @end
 // The sidebar page: the bead, the drawer and the pop-in, with a preview.
-@interface FMDockSettingsController : UIViewController
+@interface FMDockSettingsController : FMSettingsAccordionController
 - (void)rebuild;
 // Fires after any sidebar preference changes so the live bead and drawer pick it up
 // without forcing the user to close and reopen the settings page.
@@ -64,7 +89,7 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 // v1.3.4: the wheel's own page — a live wheel preview pinned on top and the
 // wheel's groups (handle / fade / shape / behavior) in an accordion, one open
 // at a time. Same pattern as the sidebar page above.
-@interface FMWheelSettingsController : UIViewController
+@interface FMWheelSettingsController : FMSettingsAccordionController
 - (void)rebuild;
 // v1.3.18.19: 主题色换色后把手预览即时重建（原只在滑杆回调里用，换色同步也要调）。
 - (void)refreshHandlePreviewWithTag:(NSInteger)tag value:(CGFloat)value;
@@ -133,7 +158,6 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 - (void)refreshSystemAppearance;
 - (void)scheduleAppearanceCheck;
 - (void)cancelAppearanceCheck;
-- (void)cancelDropletInteraction;
 - (void)detachFromScene;
 - (void)observeAppearanceInScene:(UIWindowScene *)scene;
 - (void)queueAppearanceRefresh;
@@ -191,7 +215,6 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 // FMManager 类扩展：实例变量从 @implementation 搬到这里，分类（FMManager+*.m）才能直接访问
 @interface FMManager () {
     CGPoint _panStartPoint;
-    CGPoint _panOriginalCenter;
     CGRect _panOriginalOrbFrame;
     BOOL _dropletPanelPrepared;
     BOOL _drawerSlideActive;
@@ -254,12 +277,12 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
     // a finger or a spring moves it, and every transition goes through it.
     FMNotchParams _morphBead,_morphDroplet,_morphDrawer;
     CGPoint _morphRestCenter,_morphShift;
-    CGFloat _morphProgress,_morphVelocity,_morphTarget,_morphTravel,_morphCommit;
+    CGFloat _morphProgress,_morphVelocity,_morphTarget,_morphTravel;
     // Outline rate limiting: when the last exact outline was made, the progress it was made
     // at, how much overshoot the transform already carries, and the tick itself.
     CFTimeInterval _morphFrameAt,_morphFrameTick;
     CGFloat _morphShownT;
-    CGFloat _morphBeadAlpha,_morphShadow,_morphElapsed,_panelDragStart;
+    CGFloat _morphBeadAlpha,_morphElapsed,_panelDragStart;
     CGFloat _morphScale,_morphOmega,_morphZeta;
     CFTimeInterval _morphTick;
     CADisplayLink *_morphLink;
@@ -315,9 +338,7 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 - (void)syncOverlayLayerToWindow;
 - (void)holdPanel:(UILongPressGestureRecognizer *)gesture;
 - (void)draw;
-- (void)stopDropletPull;
-- (void)cancelDropletInteraction;
-// v1.3.2: updateDropletPull:/dropletPullFrame: 已随水滴跟手死旗标链删除。
+// updateDropletPull:/dropletPullFrame: 已随水滴跟手链删除。
 - (void)applyDropletPull:(CGFloat)pull offsetY:(CGFloat)offsetY;
 - (void)restoreDropletToOriginalAnimated:(BOOL)animated;
 - (void)pan:(UIPanGestureRecognizer *)g;
@@ -517,14 +538,6 @@ static inline BOOL FMIsWheelSliderTag(NSInteger tag) {
 @interface FMDockSettingsController ()
 @property(nonatomic,strong) FMDockPreviewView *preview;
 @property(nonatomic,strong) UISegmentedControl *stateControl;
-@property(nonatomic,strong) UIScrollView *scroll;
-@property(nonatomic,strong) UIStackView *stack;
 @property(nonatomic,strong) NSLayoutConstraint *previewHeight;
-@property(nonatomic,strong) NSMutableArray<NSDictionary *> *bodyRows;
-@property(nonatomic,strong) NSMutableArray<UIStackView *> *groupStacks;
-@property(nonatomic,strong) NSMutableArray<UIImageView *> *chevrons;
-@property(nonatomic,strong) NSMutableArray<UIControl *> *headers;
 @property(nonatomic,strong) UILabel *handleNote;
-// v1.3.2: backdrop 属性已删（全库无赋值点，applyBackdrop 恒空操作的残留）。
-@property(nonatomic,assign) NSInteger openGroup;
 @end

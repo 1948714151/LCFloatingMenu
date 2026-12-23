@@ -1,0 +1,22 @@
+LCFloatingMenu 1.3.18.36
+========================
+
+代码清理：去掉不复存在的脚手架，把设置页的两份实现收拢为一份。界面与行为不变。
+
+删掉/合并了什么：
+1. 删除 stopDropletPull、cancelDropletInteraction 两个空方法及其 8 处调用；
+   测试替身里的空声明也一并删掉。水滴跟手链已经不在了，这些调用只会白跑。
+2. 删除只写不读的字段 _morphShadow、_morphCommit、_panOriginalCenter 和
+   closingTaskInPlace，及它们的赋值。删掉的是已不参与任何判断的状态。
+3. 删除 FMWheelSettings 里只调 super 的空 viewWillAppear: 覆盖。
+4. 设置首页、设置分页、轮盘设置的三份滚动容器搭建代码合并为
+   FMSettingsAddScrollView；侧栏页因为还要放预览和分段控件，保留自己的特殊布局。
+5. 侧栏与轮盘两页各写一份的手风琴展开/收起、分组标题行、选择结果显示合并到
+   FMSettingsAccordionController。两页的差异只通过钩子保留：侧栏筛选项并管
+   偏好快照；轮盘在把手组展开后刷新预览。分组记录行与图标的数组也由基类管理。
+6. 轮盘页的两个递归子视图查找合并为 FMFirstSubviewOfClass，滑杆/开关行共用。
+7. 新增的 FMSettingsComponents.m 已加入 build.sh 的源文件列表；其余构建随目录自动收集。
+
+验证：
+全量 37 个源文件交叉编译通过（此前 36 个，新增 1 个共享组件），FMSettingsComponents.m
+等设置页文件无编译警告。未在真机运行；纯结构整理，不改偏好键、界面布局或交互。

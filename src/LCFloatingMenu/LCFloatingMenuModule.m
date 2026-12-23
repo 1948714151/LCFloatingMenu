@@ -67,7 +67,6 @@
        [event isEqualToString:UISceneWillDeactivateNotification]) {
         UIApplication.sharedApplication.idleTimerDisabled=NO;
         if(!scene || scene==manager.window.windowScene || scene==manager.settingsWindow.windowScene) {
-            [manager cancelDropletInteraction];
             [manager invalidatePendingLaunch];
             if(manager.appsScroll) [manager persistAppsScroll];
             [manager cancelAppearanceCheck];
@@ -130,4 +129,3 @@ void LCFloatingMenuRegisterWithOrbit(LCOrbitCore *core) {
     [core registerModule:[LCFloatingMenuModule new]];
     [LCOrbitHostSettings installWithOpenSettings:^(UIWindowScene *scene) { [[FMManager shared] openSettingsInScene:scene]; }];
 }
-

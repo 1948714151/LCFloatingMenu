@@ -15,19 +15,7 @@
                            @"apps":@"应用管理",@"compatibility":@"应用兼容性",@"diagnostics":@"诊断日志"};
     self.title=titles[self.sectionKey]?:@"设置";
     self.view.backgroundColor=FMThemeColor(FMColorBackground);
-    UIScrollView *scroll=[UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints=NO;
-    scroll.backgroundColor=UIColor.clearColor;
-    scroll.alwaysBounceVertical=YES;
-    scroll.showsVerticalScrollIndicator=YES;
-    [self.view addSubview:scroll];
-    [NSLayoutConstraint activateConstraints:@[
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
-    ]];
-    self.contentScroll=scroll;
+    self.contentScroll=FMSettingsAddScrollView(self);
     [self rebuild];
 }
 - (void)rebuild {
@@ -59,4 +47,3 @@
     });
 }
 @end
-

@@ -12,18 +12,6 @@
     FMLog(@"settings-gesture",@"panel-long-press");
     [self openSettings];
 }
-// v1.3.2: 水滴跟手整链已删——_dropletPullLink 这套 CADisplayLink 只会由
-// updateDropletPull:（死旗标分支）创建，自 v1.3 起从未运行。stopDropletPull
-// 保留空壳（detachFromScene 等外部清理点还在调用，恒为空操作）；
-// updateDropletPull:/dropletPullFrame:/applyDropletPull: 一并删除。
-// cancelDropletInteraction 的守卫恒真（两者恒 NO），函数体已清空为直接 return。
-- (void)stopDropletPull {
-}
-- (void)cancelDropletInteraction {
-    return;
-    // 死链清理（_dropletPullLink/_dropletReleasePending 恒 NO/nil）：
-    // _isPanning=NO; [self restoreDropletToOriginalAnimated:NO]; _panOrb=nil;
-}
 // The 1.0.13 pull stretches just the handle; the drawer waits for release.
 - (void)applyDropletPull:(CGFloat)pull offsetY:(CGFloat)offsetY {
     CGRect frame=_panOriginalOrbFrame;
@@ -47,7 +35,6 @@
     [CATransaction commit];
 }
 - (void)restoreDropletToOriginalAnimated:(BOOL)animated {
-    [self stopDropletPull];
     if(_dropletPanelPrepared) [self removePanel];
     if(!self.orb) return;
     UIButton *dragged=self.orb;
@@ -114,11 +101,9 @@
     CGPoint p=[g locationInView:self.overlayView];
     if(g.state!=UIGestureRecognizerStateBegan && self.orb!=_panOrb) {
         _isPanning=NO;
-        [self stopDropletPull];
         return;
     }
     if(g.state==UIGestureRecognizerStateBegan) {
-        [self stopDropletPull];
         // Grabbing the bead again while a let-go pull is still springing back
         // lets that finish at once, so this drag starts from the docked bead.
         if(_morphActive) [self completeDrawerMorphNow];
@@ -135,7 +120,6 @@
         for(CALayer *layer in glass.layer.sublayers) [layer removeAnimationForKey:@"fm.droplet.return"];
         CGPoint translation=[g translationInView:self.overlayView];
         _panStartPoint=CGPointMake(p.x-translation.x,p.y-translation.y);
-        _panOriginalCenter=self.orb.center;
         _panOriginalOrbFrame=self.orb.frame;
         _panOriginalLeft=self.left;
         _panMaxInwardDist=0;
@@ -211,7 +195,6 @@
         }
         
         if(_panIsRepositioning) {
-            [self stopDropletPull];
             if(_dropletPanelPrepared) [self removePanel];
             // A pull that turned into a slide drops the drawer it had started.
             if(_morphActive) [self abortDrawerMorph];
@@ -893,4 +876,3 @@
 }
 
 @end
-

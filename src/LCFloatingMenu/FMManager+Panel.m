@@ -46,7 +46,6 @@
     if(scrollView==self.appsScroll) [self persistAppsScroll];
 }
 - (void)removePanel {
-    [self stopDropletPull];
     _dropletPanelPrepared=NO;
     // Closing a running task refreshes this panel. Both the compact icon list
     // and the normal app rows must retain their shared scroll position.
@@ -119,7 +118,6 @@
     if(_wheelActive) { [[LCOrbitWheel sharedWheel] cancel]; _wheelActive=NO; _wheelItems=nil; }
     // A drag or settle already owns the drawer; its release decides the state.
     if(_morphActive) return;
-    [self stopDropletPull];
     [self endScrubAnimated:NO];
     BOOL opening=!self.isOpen;
     if(!forceMenu && opening && [self usesAdaptiveDrawer]) {
@@ -183,12 +181,10 @@
     _morphCompact=BoolPref(@"compactMode",NO);
     // Read the style once per transition; the preference store is a file.
     _morphDrawer=FMDrawerNotchParams(pw,ph,_morphCompact);
-    _morphShadow=panel.layer.shadowOpacity;
     // The inner edge moves linearly between these two screen positions, so a
     // finger that travels this far has taken the drawer from bead to fully open.
     _morphTravel=MAX(1,self.left?CGRectGetMaxX(rest)-CGRectGetMaxX(bead):CGRectGetMinX(bead)-CGRectGetMinX(rest));
     // A large bead on a narrow drawer must still be able to reach the commit line.
-    _morphCommit=MIN(FMDrawerCommitDistance(_morphTravel,FMOrbScale()),_morphTravel*.8);
     _morphBeadAlpha=self.orbNormalAlpha?:.72;
     _morphFrameAt=0;
     _morphShownT=-1;
@@ -741,4 +737,3 @@
 }
 
 @end
-

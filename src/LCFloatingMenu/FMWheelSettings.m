@@ -13,14 +13,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     FMWheelGroupCount
 };
 
-@interface FMWheelSettingsController () <UIScrollViewDelegate>
-@property(nonatomic,strong) UIScrollView *scroll;
-@property(nonatomic,strong) UIStackView *stack;
-@property(nonatomic,strong) NSMutableArray<NSDictionary *> *bodyRows;
-@property(nonatomic,strong) NSMutableArray<UIStackView *> *groupStacks;
-@property(nonatomic,strong) NSMutableArray<UIImageView *> *chevrons;
-@property(nonatomic,strong) NSMutableArray<UIControl *> *headers;
-@property(nonatomic,assign) NSInteger openGroup;
+@interface FMWheelSettingsController ()
 // v1.3.7: 把手样式实时预览——把手画在预览卡片里，滑杆拖动时按当前值重建。
 @property(nonatomic,strong) UIView *handlePreviewHost;
 // v1.3.12: 本页 rebuild 进行中（开关事件的重建重入保险丝）。
@@ -34,37 +27,13 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // v1.3.6 修复：1.3.4/1.3.5 里这四个数组从未初始化——addObject: 全发给 nil，
-    // 分组行没被记录、applyVisibility 无行可加，分组永远打不开。
-    if(!self.bodyRows) self.bodyRows=[NSMutableArray array];
-    if(!self.groupStacks) self.groupStacks=[NSMutableArray array];
-    if(!self.chevrons) self.chevrons=[NSMutableArray array];
-    if(!self.headers) self.headers=[NSMutableArray array];
+    [self prepareAccordion];
     self.title=@"轮盘设置";
     self.view.backgroundColor=FMThemeColor(FMColorBackground);
     if(@available(iOS 11.0,*))
         self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
-    UIScrollView *scroll=[UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints=NO;
-    scroll.backgroundColor=UIColor.clearColor;
-    scroll.alwaysBounceVertical=YES;
-    scroll.showsVerticalScrollIndicator=YES;
-    [self.view addSubview:scroll];
-    [NSLayoutConstraint activateConstraints:@[
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
-    ]];
-    self.scroll=scroll;
+    self.scroll=FMSettingsAddScrollView(self);
     [self rebuild];
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    // v1.3.6 修复：1.3.4/1.3.5 的进页主动预览已整个删除——轮盘画在设置窗口
-    // 最上层，一进页就亮会盖住分组行，选项没法点。现在预览只在拖动滑杆时
-    // 出现（attachWheelPreviewToSlider 的老机制：拖时实时出、松手 1.5 秒收）。
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -117,40 +86,9 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 // ---- rows
 
 - (UIControl *)headerForGroup:(FMWheelGroup)group {
-    NSArray<NSString *> *titles=@[@"把手样式",@"停手自动淡化",@"转盘形状",@"转盘行为"];
-    NSArray<NSString *> *symbols=@[@"capsule.portrait",@"circle.lefthalf.filled",@"circle.dotted",@"hand.tap"];
-    UIControl *row=[UIControl new];
-    row.tag=group;
-    UIImageSymbolConfiguration *regular=[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular];
-    UIImageSymbolConfiguration *small=[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
-    UIImageView *icon=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbols[group] withConfiguration:regular]];
-    icon.tintColor=FMThemeColor(FMColorText);
-    icon.contentMode=UIViewContentModeScaleAspectFit;
-    UILabel *title=FMDockLabelWithWeight(titles[group],16,UIFontWeightSemibold,FMThemeColor(FMColorText));
-    UIImageView *chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:small]];
-    chevron.tintColor=FMThemeColor(FMColorSecondary);
-    for(UIView *view in @[icon,title,chevron]) {
-        view.translatesAutoresizingMaskIntoConstraints=NO;
-        view.userInteractionEnabled=NO;
-        [row addSubview:view];
-    }
-    [NSLayoutConstraint activateConstraints:@[
-        [row.heightAnchor constraintEqualToConstant:52],
-        [icon.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:20],
-        [icon.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:26],
-        [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
-        [title.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [title.trailingAnchor constraintLessThanOrEqualToAnchor:chevron.leadingAnchor constant:-8],
-        [chevron.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-20],
-        [chevron.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
-    ]];
-    row.accessibilityLabel=titles[group];
-    row.accessibilityTraits=UIAccessibilityTraitButton;
-    [row addTarget:self action:@selector(headerTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [self.chevrons addObject:chevron];
-    [self.headers addObject:row];
-    return row;
+    return [self accordionHeaderForGroup:group
+        titles:@[@"把手样式",@"停手自动淡化",@"转盘形状",@"转盘行为"]
+        symbols:@[@"capsule.portrait",@"circle.lefthalf.filled",@"circle.dotted",@"hand.tap"]];
 }
 
 // Rows are recorded in order and go into their group's stack only while that
@@ -344,7 +282,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     [manager settingValueSlider:s title:title key:key min:0 max:0.6 def:def tag:tag
                          format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f%%",v*100];}];
     UIView *row=s.arrangedSubviews.count?s.arrangedSubviews.lastObject:[UIView new];
-    UISlider *slider=[self firstSliderInView:row];
+    UISlider *slider=(UISlider *)FMFirstSubviewOfClass(row,UISlider.class);
     if(slider) {
         slider.continuous=YES;
         [slider addTarget:self action:@selector(alphaSliderTouchDown:) forControlEvents:UIControlEventTouchDown];
@@ -416,7 +354,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
         return [NSString stringWithFormat:@"%.0f 个",v];
     }];
     UIView *row=s.arrangedSubviews.count?s.arrangedSubviews.lastObject:[UIView new];
-    UISlider *slider=[self firstSliderInView:row];
+    UISlider *slider=(UISlider *)FMFirstSubviewOfClass(row,UISlider.class);
     if(slider) {
         slider.continuous=YES;
         // 拖动中实时预览（valueSliderChanged: 对 62 有 tracking 守卫不写偏好）。
@@ -452,7 +390,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
                format:(NSString *(^)(CGFloat))format {
     UIView *row=[self valueRow:manager title:title key:key min:min max:max def:def tag:tag format:format];
     // 从行里把滑杆翻出来（settingValueSlider 的结构：card → stack → row → slider）。
-    UISlider *slider=[self firstSliderInView:row];
+    UISlider *slider=(UISlider *)FMFirstSubviewOfClass(row,UISlider.class);
     if(slider) {
         slider.continuous=YES;
         [slider addTarget:self action:@selector(handleSliderChanged:) forControlEvents:UIControlEventValueChanged];
@@ -477,16 +415,6 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     [self refreshHandlePreviewWithTag:slider.tag value:slider.value];
 }
 
-// 深度优先找行里的第一个 UISlider。
-- (UISlider *)firstSliderInView:(UIView *)view {
-    for(UIView *sub in view.subviews) {
-        if([sub isKindOfClass:UISlider.class]) return (UISlider *)sub;
-        UISlider *nested=[self firstSliderInView:sub];
-        if(nested) return nested;
-    }
-    return nil;
-}
-
 - (UIView *)wheelRow:(FMManager *)manager title:(NSString *)title key:(NSString *)key
                  min:(CGFloat)min max:(CGFloat)max def:(CGFloat)def tag:(NSInteger)tag
               format:(NSString *(^)(CGFloat))format hint:(NSString *)hint {
@@ -508,22 +436,12 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     // 「本页原地重建」从未生效，数量行全靠 manager 的跨页全局重建
     // （updateSettingsContent 重建整个导航栈）补场，闪退就出在那条链上。
     // 现在递归找到真正的 UISwitch，把本地监听真挂上。
-    UISwitch *sw=[self firstSwitchInView:row];
+    UISwitch *sw=(UISwitch *)FMFirstSubviewOfClass(row,UISwitch.class);
     if(sw) {
         __weak typeof(self) weakSelf=self;
         [sw addTarget:weakSelf action:@selector(pageSwitchChanged:) forControlEvents:UIControlEventValueChanged];
     }
     return row;
-}
-
-// 递归找行里的第一个 UISwitch（深度优先）。
-- (UISwitch *)firstSwitchInView:(UIView *)view {
-    for(UIView *sub in view.subviews) {
-        if([sub isKindOfClass:UISwitch.class]) return (UISwitch *)sub;
-        UISwitch *nested=[self firstSwitchInView:sub];
-        if(nested) return nested;
-    }
-    return nil;
 }
 
 // 本页开关的重建监听：偏好已被 FMManager 的 switchChanged: 写好，
@@ -542,48 +460,15 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 
 // ---- accordion
 
-// Puts the rows of the open group into its card, takes every other group's
-// rows out, and turns the chevrons. Rows are added and removed rather than
-// hidden (same reason as FMDockSettings: hiding an arranged subview twice
-// leaves the stack holding it at no height for good).
-- (void)applyVisibilityAnimated:(BOOL)animated {
-    void (^apply)(void)=^{
-        for(UIStackView *rows in self.groupStacks)
-            while(rows.arrangedSubviews.count>1) [rows.arrangedSubviews.lastObject removeFromSuperview];
-        for(NSDictionary *entry in self.bodyRows) {
-            if([entry[@"group"] integerValue]!=self.openGroup) continue;
-            UIStackView *rows=entry[@"stack"];
-            UIView *row=entry[@"view"];
-            row.alpha=1;
-            [rows addArrangedSubview:row];
-        }
-        [self.chevrons enumerateObjectsUsingBlock:^(UIImageView *chevron,NSUInteger index,BOOL *stop){
-            BOOL open=(NSInteger)index==self.openGroup;
-            chevron.transform=open?CGAffineTransformMakeRotation(M_PI_2):CGAffineTransformIdentity;
-            self.headers[index].accessibilityValue=open?@"已展开":@"已收起";
-        }];
-        // v1.3.7: 把手分组展开后（布局完成）画预览——addHandleRows 时卡片宽度
-        // 还是零，画不了；这里等 stack 摆好再按已存偏好画一次。
-        if(self.openGroup==FMWheelGroupHandle) {
-            dispatch_async(dispatch_get_main_queue(),^{
-                UIView *host=self.handlePreviewHost;
-                if(!host || !host.superview) return;
-                [host layoutIfNeeded];
-                if(host.bounds.size.width>10) [self refreshHandlePreviewWithTag:0 value:0];
-            });
-        }
-        if(animated) [self.view layoutIfNeeded];
-    };
-    if(!animated) { apply(); return; }
-    [UIView animateWithDuration:.32 delay:0 usingSpringWithDamping:.9 initialSpringVelocity:0
-        options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction
-        animations:apply completion:nil];
-}
-
-- (void)headerTapped:(UIControl *)header {
-    NSInteger group=header.tag;
-    BOOL opening=self.openGroup!=group;
-    self.openGroup=opening?group:-1;
-    [self applyVisibilityAnimated:YES];
+// v1.3.7: 把手分组展开后（布局完成）画预览——addHandleRows 时卡片宽度
+// 还是零，画不了；这里等 stack 摆好再按已存偏好画一次。
+- (void)accordionDidApplyVisibility {
+    if(self.openGroup!=FMWheelGroupHandle) return;
+    dispatch_async(dispatch_get_main_queue(),^{
+        UIView *host=self.handlePreviewHost;
+        if(!host || !host.superview) return;
+        [host layoutIfNeeded];
+        if(host.bounds.size.width>10) [self refreshHandlePreviewWithTag:0 value:0];
+    });
 }
 @end
