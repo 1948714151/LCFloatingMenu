@@ -349,7 +349,7 @@ static const NSInteger kWheelRunDotTag = 9405;
         CGFloat rMin = MAX(self.iconSize + safe,
                            (CGFloat)hypot((double)(self.center.x - C.x), (double)(self.center.y - C.y)) * .55);
         NSMutableArray<NSValue *> *centers = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
-        NSMutableIndexSet *wrapped = [NSMutableIndexSet indexSet];
+        NSMutableArray<NSNumber *> *wrapped = [NSMutableArray array];
         for(NSInteger i = 0; i < count; i++) {
             CGPoint p;
             if(i == self.dockIndex) {
@@ -372,14 +372,15 @@ static const NSInteger kWheelRunDotTag = 9405;
                                 self.center.y + (CGFloat)sin((double)a) * self.radius);
             }
             BOOL out = top ? (p.y < safe) : (p.y > height - safe);
-            if(out) [wrapped addIndex:(NSUInteger)i];
+            if(out) [wrapped addObject:@(i)];
             [centers addObject:[NSValue valueWithCGPoint:p]];
         }
         if(wrapped.count) {
             self.cornerPoint = C;
             // 溢出图标统一贴到安全边界射线（上角 y=safe 的水平线），极径取
             // 「自己到角的距离、不低于 rMin」。
-            for(NSUInteger i in wrapped) {
+            for(NSNumber *wi in wrapped) {
+                NSUInteger i = wi.unsignedIntegerValue;
                 CGPoint p = centers[i].CGPointValue;
                 CGFloat dx = p.x - C.x, dy = p.y - C.y;
                 CGFloat r = MAX((CGFloat)hypot((double)dx, (double)dy), rMin);
@@ -391,7 +392,7 @@ static const NSInteger kWheelRunDotTag = 9405;
                 [centers replaceObjectAtIndex:i withObject:[NSValue valueWithCGPoint:q]];
             }
             // 沿射线按极径排序，相邻间距不足 minChord 就往外推（自动微调）。
-            NSArray<NSNumber *> *sorted = [wrapped.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+            NSArray<NSNumber *> *sorted = [wrapped sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
                 CGPoint pa = centers[a.unsignedIntegerValue].CGPointValue;
                 CGPoint pb = centers[b.unsignedIntegerValue].CGPointValue;
                 CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
