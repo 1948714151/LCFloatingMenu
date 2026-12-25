@@ -257,12 +257,8 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
     // skip rebuilds; pulledInward serves the direct-home release.
     UIView *_edgeHandleHandle;
     // v1.3.18.38: 全屏侧边呼出的右缘隐形热区（开关开着时替代把手）。
+    // v1.3.27: 回到 overlay 里的「隐身把手」（和把手同窗口同通道），不再有独立窗口。
     UIView *_edgeZoneView;
-    // v1.3.25: 热区独立窗口（右缘窄条，动态层级压过前台 App 窗口）——overlay
-    // 窗口固定 Normal+75，进 App 后被前台窗口盖住，触摸到不了热区（「App 内
-    // 热区失效」的根源）。selector 版窗口可见性观察者负责 App 窗口一出现就重算
-    // 层级（iOS 9+ 随实例释放自动注销，无泄漏）。
-    UIWindow *_fmEdgeZoneWindow;
     CGPoint _edgeZoneStartPoint;
     CGSize _edgeHandleBuiltSize;
     // v1.3.18.27: 建造时的主题签名（日/夜 + 主题色 hex）。把手颜色是建造时
@@ -489,10 +485,6 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
 - (BOOL)edgeZoneEnabled;
 - (void)buildEdgeZone;
 - (void)teardownEdgeZone;
-// v1.3.25: 热区独立窗口的动态层级（压过前台 App 窗口，低于设置窗/Alert/轮盘窗）。
-- (void)refreshEdgeZoneWindowLevel;
-// v1.3.25: UIWindowDidBecomeVisibleNotification 的 selector 观察者回调。
-- (void)edgeZoneWindowVisibilityChanged:(NSNotification *)note;
 - (void)edgeZonePan:(UIPanGestureRecognizer *)g;
 - (void)edgeZoneHold:(UILongPressGestureRecognizer *)g;
 // v1.3.1: 停手自动淡化（「隐藏微珠」的替代品）。

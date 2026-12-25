@@ -491,6 +491,13 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     return BoolPref(@"edgeZoneEnabled",NO) && [self switchGestureIndex]==2;
 }
 
+// v1.3.27 方案丁：隐藏区改回「隐身把手」——和把手一样，透明热区视图直接挂在
+// overlay 窗口（Normal+75）里，走和把手完全同一条在 App 内实测可收触摸的通道
+// （关掉「全屏侧边呼出」后把手在 App 内能拉出轮盘，走的就是 overlay）。不再开
+// 独立窄条窗口、不再依赖动态层级——v1.3.25/1.3.26 那条路在 App 内只证明了收得到
+// 触摸，轮盘置顶窗口并没有真正显示出来。命中区 = 最右侧整条竖边：宽 = 凸出宽度
+// 滑杆值（下限 30pt）、高 = 避开上下安全区；手势与把手同款：按住往里拉出转盘、
+// 沿弧滑选松手打开、推过黄弧回桌面、长按进设置、轻点进后台。
 - (void)buildEdgeZone {
     UIView *host=self.overlayView;
     if(!host || !self.window) return;
@@ -499,28 +506,10 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     CGFloat top=host.safeAreaInsets.top, bottom=host.safeAreaInsets.bottom;
     CGFloat height=host.bounds.size.height-top-bottom;
     if(height<120) return;
-    // v1.3.25: 热区从 overlay 窗口（固定 Normal+75）挪进自己的独立窄条窗口——
-    // 进 App 后前台 App 窗口层级压过 overlay，触摸根本到不了热区（「App 内热区
-    // 失效」），和 v1.3.24 轮盘被挡是同一个根因。窄条窗口只盖右缘条带，条带外
-    // 触摸照常落到下层；层级动态压过前台窗口（refreshEdgeZoneWindowLevel）。
-    // 窗口和手势视图建一次常驻复用（drawEdgeHandle 高频进出只是改 frame/层级，
-    // 不反复建窗）；scene 换掉时才销毁重建。
     CGRect frame=CGRectMake(host.bounds.size.width-reach, top, reach, height);
-    UIWindowScene *scene=host.window.windowScene?:self.window.windowScene;
-    if(!scene) return;
-    if(_fmEdgeZoneWindow && _fmEdgeZoneWindow.windowScene!=scene) {
-        _fmEdgeZoneWindow.hidden=YES;
-        _fmEdgeZoneWindow=nil;
-        _edgeZoneView=nil;
-    }
-    if(!_fmEdgeZoneWindow) {
-        UIWindow *w=[[UIWindow alloc] initWithWindowScene:scene];
-        w.backgroundColor=UIColor.clearColor;
-        w.opaque=NO;
-        UIViewController *vc=[UIViewController new];
-        vc.view.backgroundColor=UIColor.clearColor;
-        w.rootViewController=vc;
-        FMEdgeZoneTouchView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:CGRectMake(0,0,frame.size.width,frame.size.height)];
+    // 视图和手势建一次常驻复用（draw 高频进出只改 frame/换容器，不重建）。
+    if(!_edgeZoneView) {
+        FMEdgeZoneTouchView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:frame];
         zone.backgroundColor=UIColor.clearColor;
         zone.accessibilityLabel=@"侧滑轮盘热区";
         zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
@@ -543,69 +532,20 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         hold.allowableMovement=12;
         hold.cancelsTouchesInView=NO;
         [zone addGestureRecognizer:hold];
-        [vc.view addSubview:zone];
         _edgeZoneView=zone;
-        _fmEdgeZoneWindow=w;
-        // App/系统窗口新建或重现（UIWindowDidBecomeVisible）就重算层级——用户
-        // 打开 App 后前台窗口压过热区是本 bug 的根源，等下一次 draw 不一定赶得上。
-        // selector 版观察者（iOS 9+ 随实例释放自动注销，不泄漏）；注册一次后
-        // 窗口销毁重建也不用反复挂。
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(edgeZoneWindowVisibilityChanged:)
-                                                   name:UIWindowDidBecomeVisibleNotification
-                                                 object:nil];
     }
-    _fmEdgeZoneWindow.frame=frame;
-    _edgeZoneView.frame=_fmEdgeZoneWindow.bounds;
-    _fmEdgeZoneWindow.hidden=NO;   // 不 makeKeyAndVisible：不抢 key，可见即可收触摸
-    [self refreshEdgeZoneWindowLevel];
+    _edgeZoneView.frame=frame;
+    // 挂在 overlayView 里（和把手同窗口同层）；overlay 换了容器就补挂一次。
+    if(_edgeZoneView.superview!=host) [host addSubview:_edgeZoneView];
     FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-ready frame=%.0f,%.0f,%.0fx%.0f",
         frame.origin.x,frame.origin.y,frame.size.width,frame.size.height]);
 }
 
 - (void)teardownEdgeZone {
-    // v1.3.25: 热区在独立窗口里，撤=隐藏（窗口、内容视图和手势都保留复用，
-    // draw 高频进出不重建窗口，_edgeZoneView 指针也不清——下次 build 直接复用）；
-    // scene 换掉时由 buildEdgeZone 连指针一起销毁重建。
-    if(_fmEdgeZoneWindow) _fmEdgeZoneWindow.hidden=YES;
+    // v1.3.27: 热区在 overlay 里，撤=移出父视图（视图和手势保留复用，指针不清，
+    // 下次 build 直接挂回去）。
+    if(_edgeZoneView.superview) [_edgeZoneView removeFromSuperview];
 }
-
-// v1.3.25: 热区窗口的动态层级，算法与轮盘置顶窗口一致：压过当前最高的前台
-// 普通窗口（baseline Normal+85），低于系统 Alert；设置窗开着时压到设置窗之下，
-// 轮盘窗口可见时压到轮盘之下（轮盘画面要盖住热区条带）。层级只在变化时写
-// 和记日志，避免 App 窗口反复闪现时刷屏。
-- (void)refreshEdgeZoneWindowLevel {
-    UIWindow *zoneWindow=_fmEdgeZoneWindow;
-    if(!zoneWindow || zoneWindow.hidden) return;
-    UIWindowScene *scene=zoneWindow.windowScene;
-    if(!scene) return;
-    CGFloat maxOther=UIWindowLevelNormal;
-    NSMutableArray<NSString *> *tops=[NSMutableArray array];
-    for(UIWindow *other in scene.windows) {
-        if(!other || other==zoneWindow || other==_fmTopWheelWindow || other.hidden || other.alpha<.01) continue;
-        if(other.windowLevel>UIWindowLevelNormal)
-            [tops addObject:[NSString stringWithFormat:@"%@:%.0f",NSStringFromClass(other.class),other.windowLevel]];
-        if(other.windowLevel<UIWindowLevelNormal+90)
-            maxOther=MAX(maxOther,other.windowLevel);
-    }
-    CGFloat level=MAX(UIWindowLevelNormal+85,maxOther+1);
-    level=MIN(level,UIWindowLevelAlert-1);
-    if(self.settingsWindow && !self.settingsWindow.hidden)
-        level=MIN(level,UIWindowLevelNormal+84);
-    if(_fmTopWheelWindow && !_fmTopWheelWindow.hidden)
-        level=MIN(level,MAX(UIWindowLevelNormal,_fmTopWheelWindow.windowLevel-1));
-    if(zoneWindow.windowLevel==level) return;
-    zoneWindow.windowLevel=level;
-    FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-top level=%.0f others=[%@]",
-        level,[tops componentsJoinedByString:@","]]);
-}
-
-// v1.3.25: UIWindowDidBecomeVisibleNotification 回调——任何窗口可见（App 打开、
-// 设置页弹出等）都重算热区层级。窗口隐藏或已销毁时 refresh 内部直接返回。
-- (void)edgeZoneWindowVisibilityChanged:(NSNotification *)note {
-    [self refreshEdgeZoneWindowLevel];
-}
-
 - (void)edgeZonePan:(UIPanGestureRecognizer *)g {
     UIView *host=self.overlayView;
     if(!host || !_edgeZoneView) return;
