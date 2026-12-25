@@ -15,6 +15,18 @@
 const CGFloat FMEdgeHandleHitWidth = 60.0;
 const CGFloat FMEdgeHandleHitHeight = 120.0;
 
+// v1.3.24: 记录手指真实按下点（touchesBegan），不用 pan 的 Began 回调里恒为 0 的位移。
+@interface FMEdgeZoneTouchView : UIView
+@property(nonatomic,assign) CGPoint touchDownPoint;
+@end
+@implementation FMEdgeZoneTouchView
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UITouch *t=[touches anyObject];
+    if(t) self.touchDownPoint=[t locationInView:self];
+    [super touchesBegan:touches withEvent:event];
+}
+@end
+
 @implementation FMManager (EdgeHandle)
 
 // ---- 位置：左右边 + 沿边高度（0 顶、1 底），存共享偏好，跨启动记住。
@@ -497,7 +509,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         [_edgeZoneView setFrame:frame];
         return;
     }
-    UIView *zone=[[UIView alloc] initWithFrame:frame];
+    UIView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:frame];
     zone.backgroundColor=UIColor.clearColor;
     zone.accessibilityLabel=@"侧滑轮盘热区";
     zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
@@ -541,9 +553,11 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         case UIGestureRecognizerStateBegan: {
             _edgeHandleIntent=0;
             _edgeHandlePulledInward=0;
-            // v1.3.22: 还原手指真实按下点（UIPan 在已滑动一段距离后才 Began，
-            // 直接用当时 location 会让圆心内移 40 多 pt、图标和黄弧全缩进来）。
-            CGPoint origin=CGPointMake(location.x-t.x,location.y-t.y);
+            // v1.3.24: touchesBegan 记下的真实按点（转 overlayView 坐标系）。
+            // 上次用 location−translation 因 Began 时 t 恒为 0 完全没生效（圆心内移 60pt）。
+            CGPoint down=((FMEdgeZoneTouchView *)_edgeZoneView).touchDownPoint;
+            CGPoint origin=down.x>0 ? [_edgeZoneView convertPoint:down toView:host]
+                                    : CGPointMake(location.x-t.x,location.y-t.y);
             _edgeZoneStartPoint=origin;
             FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-began touch=%.0f,%.0f origin=%.0f,%.0f",
                 location.x,location.y,origin.x,origin.y]);

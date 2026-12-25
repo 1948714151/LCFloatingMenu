@@ -249,6 +249,9 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
     CFTimeInterval _holdDownAt, _holdBuzzAt;
     BOOL _wheelActive;
     NSArray *_wheelItems;
+    // v1.3.24: 轮盘专用置顶显示窗口（只显示不接收触摸），防止被 App 窗口盖住看不见。
+    UIWindow *_fmTopWheelWindow;
+    UIView *_fmTopWheelHost;
     // v1.3.1: the edge handle (切换手势 = 侧滑轮盘). Intent: 0 idle, 1 pulling
     // the wheel out, 2 dragging the handle along the edge. BuiltSize lets draw
     // skip rebuilds; pulledInward serves the direct-home release.

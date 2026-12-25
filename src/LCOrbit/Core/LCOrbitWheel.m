@@ -878,7 +878,7 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     // v1.3.8: 缩放打容器——绿点跟着图标角一起长（同系统角标的按压行为）；
     // 阴影留在图标自己的层上（轮廓跟着圆角走）。
     UIView *holder = (index < (NSInteger)self.iconHolders.count) ? self.iconHolders[(NSUInteger)index] : nil;
-    CGFloat scale = selected ? 1.5 : 1;
+    CGFloat scale = selected ? 1.3 : 1;
     [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                      animations:^{
         if(holder) holder.transform = CGAffineTransformMakeScale(scale, scale);

@@ -35,6 +35,12 @@ static void FMWheelAttachIcons(NSMutableArray *items) {
     }
 }
 
+// v1.3.24: 轮盘专用置顶显示窗口——只负责画图标和黄弧，永不拦截任何触摸。
+@interface FMWheelTopWindow : UIWindow @end
+@implementation FMWheelTopWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event { return nil; }
+@end
+
 // 在跑任务多带一个 running 标记（绿点）；普通库存条目不写这个键。
 static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL running) {
     NSMutableDictionary *item=[@{@"title":title?:@"",@"payload":payload} mutableCopy];
@@ -462,22 +468,77 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
 
 // Builds the wheel around an anchor (the edge handle's centre). NO when there
 // is nothing to show (empty inventory); the caller then just does nothing.
+// 把轮盘放进独立于热区的置顶窗口，层级压过前台 App 窗口（低于设置页 90 和系统 Alert）。
+// anchor 参数与返回值均对应 overlayView 坐标系（overlayView 与置顶窗口同为全屏，转换保持一致）。
+- (UIView *)topWheelHostView {
+    UIWindowScene *scene=self.overlayView.window.windowScene?:self.window.windowScene;
+    if(!scene) return self.overlayView;
+    if(_fmTopWheelWindow && _fmTopWheelWindow.windowScene!=scene) {
+        _fmTopWheelWindow.hidden=YES;
+        _fmTopWheelWindow=nil;
+        _fmTopWheelHost=nil;
+    }
+    if(!_fmTopWheelWindow) {
+        FMWheelTopWindow *w=[[FMWheelTopWindow alloc] initWithWindowScene:scene];
+        w.backgroundColor=UIColor.clearColor;
+        w.opaque=NO;
+        UIViewController *vc=[UIViewController new];
+        vc.view.backgroundColor=UIColor.clearColor;
+        vc.view.userInteractionEnabled=NO;
+        w.rootViewController=vc;
+        _fmTopWheelWindow=w;
+        _fmTopWheelHost=vc.view;
+    }
+    CGRect f=scene.coordinateSpace.bounds;
+    if(f.size.width>0 && f.size.height>0) {
+        _fmTopWheelWindow.frame=f;
+        _fmTopWheelHost.frame=_fmTopWheelWindow.bounds;
+    }
+    // 找当前前台普通窗口的最高层级（排除设置窗与系统 Alert 类窗口），把轮盘压到它上面。
+    CGFloat maxOther=UIWindowLevelNormal;
+    NSMutableArray<NSString *> *tops=[NSMutableArray array];
+    for(UIWindow *other in scene.windows) {
+        if(!other || other==_fmTopWheelWindow || other.hidden || other.alpha<.01) continue;
+        if(other.windowLevel>UIWindowLevelNormal)
+            [tops addObject:[NSString stringWithFormat:@"%@:%.0f",NSStringFromClass(other.class),other.windowLevel]];
+        if(other.windowLevel<UIWindowLevelNormal+90)
+            maxOther=MAX(maxOther,other.windowLevel);
+    }
+    CGFloat level=MAX(UIWindowLevelNormal+85,maxOther+1);
+    if(self.settingsWindow && !self.settingsWindow.hidden)
+        level=MIN(level,UIWindowLevelNormal+85);
+    level=MIN(level,UIWindowLevelAlert-1);
+    _fmTopWheelWindow.windowLevel=level;
+    _fmTopWheelWindow.hidden=NO;
+    FMLog(@"edge-wheel",[NSString stringWithFormat:@"wheel-top level=%.0f others=[%@]",
+        level,[tops componentsJoinedByString:@","]]);
+    return _fmTopWheelHost?:self.overlayView;
+}
+- (void)hideTopWheelWindow {
+    if(_fmTopWheelWindow) _fmTopWheelWindow.hidden=YES;
+}
+
 - (BOOL)beginWheelAtAnchor:(CGPoint)anchor {
     if(_wheelActive) return YES;
     NSArray *items=[self wheelItems];
     if(items.count==0) return NO;
+    UIView *host=[self topWheelHostView];
+    CGPoint anchorInHost=[self.overlayView convertPoint:anchor toView:host];
     _wheelItems=items;
     _wheelActive=YES;
     LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
     wheel.previewMode=NO;
     [self applyWheelSettingsTo:wheel];
-    [wheel beginInView:self.overlayView
-                center:anchor
+    [wheel beginInView:host
+                center:anchorInHost
                  items:items];
+    FMLog(@"edge-wheel",[NSString stringWithFormat:@"wheel-shown inTopWindow=%d",host!=self.overlayView?1:0]);
     return YES;
 }
 - (void)updateWheelPoint:(CGPoint)point {
-    [[LCOrbitWheel sharedWheel] updatePoint:point];
+    LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
+    if(_fmTopWheelHost && _wheelActive) point=[self.overlayView convertPoint:point toView:_fmTopWheelHost];
+    [wheel updatePoint:point];
 }
 // Reads what the finger landed on, tears the wheel down, then acts: past the
 // yellow strip = desktop, on an icon = that task, inside the dead zone = nothing.
@@ -488,13 +549,17 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     NSInteger tier=wheel.tier;
     NSInteger index=wheel.hoverIndex;
     [wheel cancel];
+    [self hideTopWheelWindow];
     NSArray *items=_wheelItems;
     _wheelItems=nil;
     if(tier>=1) {
         FMLog(@"edge-wheel",@"wheel-home");
         [self goHomeSwipe];
     } else if(index>=0 && index<(NSInteger)items.count) {
+        FMLog(@"edge-wheel",[NSString stringWithFormat:@"wheel-open idx=%ld",index]);
         [self activateWheelTask:items[(NSUInteger)index][@"payload"]];
+    } else {
+        FMLog(@"edge-wheel",@"wheel-cancel-nosel");
     }
 }
 - (void)cancelWheel {
@@ -503,6 +568,7 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
         _wheelActive=NO;
         _wheelItems=nil;
     }
+    [self hideTopWheelWindow];
 }
 
 @end
