@@ -349,7 +349,8 @@ static const NSInteger kWheelRunDotTag = 9405;
         CGFloat safe = self.iconSize * .5 + 8;
         CGFloat capR = MIN(width, height) - safe;
         if(capR >= 60) {
-            CGFloat R = MIN(capR, capR * .78);
+            // v1.3.23: 角落半径 = 手机宽的一半（用户拍板），弦距不够再微调。
+            CGFloat R = MIN(capR, width * .5);
             CGFloat m = 0, span = 0;
             // 弦距不够先撑 R（不越 capR），到顶仍挤才按比例缩图标——保持正圆。
             for(NSInteger it = 0; it < 20; it++) {
@@ -539,29 +540,10 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
 }
 
 - (void)buildRingInView:(UIView *)overlay {
-    CAShapeLayer *ring = [CAShapeLayer layer];
-    ring.path = [self ringPath].CGPath;
-    ring.fillColor = UIColor.clearColor.CGColor;
-    ring.strokeColor = [UIColor colorWithWhite:1 alpha:.22].CGColor;
-    ring.lineWidth = 1;
-    ring.lineDashPattern = @[@4, @7];
-    ring.opacity = 0;
-    [overlay.layer addSublayer:ring];
-    self.ringLayer = ring;
-
-    // v1.3.4: the second ring's guide — same dashed arc, fainter (alpha .14),
-    // so the two rings read as one wheel with two layers, not two wheels.
-    if(self.outerScale > 0 && self.outerArcCount > 0) {
-        CAShapeLayer *outer = [CAShapeLayer layer];
-        outer.path = [self outerRingPath].CGPath;
-        outer.fillColor = UIColor.clearColor.CGColor;
-        outer.strokeColor = [UIColor colorWithWhite:1 alpha:.14].CGColor;
-        outer.lineWidth = 1;
-        outer.lineDashPattern = @[@4, @7];
-        outer.opacity = 0;
-        [overlay.layer addSublayer:outer];
-        self.outerRingLayer = outer;
-    }
+    // v1.3.23: 用户拍板删掉图标上的虚线引导环（内圈与外圈虚线均不建）；
+    // 黄弧（回桌面提示）保留，功能不变。其余路径对 nil layer 发消息均安全。
+    self.ringLayer = nil;
+    self.outerRingLayer = nil;
 
     CAShapeLayer *home = [self tierArcLayerAtRadius:[self outermostRadius] + self.homeGap
                                               color:[UIColor colorWithRed:.98 green:.78 blue:.20 alpha:1]];

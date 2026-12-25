@@ -482,12 +482,16 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 - (void)buildEdgeZone {
     UIView *host=self.overlayView;
     if(!host || !self.window) return;
-    CGFloat reach=Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34);
+    // v1.3.23: 热区最小命中宽度保底 30pt（不改变任何外观，只让右缘好按到）。
+    CGFloat reach=MAX(30,Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34));
     CGFloat top=host.safeAreaInsets.top, bottom=host.safeAreaInsets.bottom;
     CGFloat height=host.bounds.size.height-top-bottom;
     if(height<120) return;
     CGRect frame=CGRectMake(host.bounds.size.width-reach, top, reach, height);
     if(_edgeZoneView) {
+        // v1.3.23: 幂等时也要把热区提到 overlay 最顶层——否则后续加入的普通
+        // UIView 会把热区压住（日志里 ov-hit 命中 UIView 但手势完全不触发）。
+        [_edgeZoneView.superview bringSubviewToFront:_edgeZoneView];
         // 幂等：热区已在且框架没变（纯重绘）就只挪位置不重建。
         if(CGRectEqualToRect(_edgeZoneView.frame,frame)) return;
         [_edgeZoneView setFrame:frame];
@@ -534,12 +538,17 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     CGPoint t=[g translationInView:host];
     CGPoint location=[g locationInView:host];
     switch(g.state) {
-        case UIGestureRecognizerStateBegan:
+        case UIGestureRecognizerStateBegan: {
             _edgeHandleIntent=0;
             _edgeHandlePulledInward=0;
-            _edgeZoneStartPoint=location;
-            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-began %.0f,%.0f",location.x,location.y]);
+            // v1.3.22: 还原手指真实按下点（UIPan 在已滑动一段距离后才 Began，
+            // 直接用当时 location 会让圆心内移 40 多 pt、图标和黄弧全缩进来）。
+            CGPoint origin=CGPointMake(location.x-t.x,location.y-t.y);
+            _edgeZoneStartPoint=origin;
+            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-began touch=%.0f,%.0f origin=%.0f,%.0f",
+                location.x,location.y,origin.x,origin.y]);
             break;
+        }
         case UIGestureRecognizerStateChanged: {
             // 右缘往里 = 手指向左滑。v1.3.22: 意图阈值 9→6（短拉不再落进死区）。
             CGFloat inward=-t.x;
