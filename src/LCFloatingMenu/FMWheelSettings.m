@@ -201,7 +201,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
                           hint:@"按住拖动，弧中间实时鼓起压平；到伸展距离就是半圆（最胖）"]
         to:rows group:FMWheelGroupShape];
     // v1.3.18.39: 砍掉"跟随转盘"段，只留固定点数 16~48（旧值 0 归到 28）。
-    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:16 max:48 def:28 tag:FMWheelSliderTagIconSize
+    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:16 max:60 def:28 tag:FMWheelSliderTagIconSize
                        format:^NSString *(CGFloat v){return [manager wheelIconSizeText:v];}
                           hint:@"拖动调图标固定大小；圆弧不变、只有图标变。放不下时自动停在最大值"]
         to:rows group:FMWheelGroupShape];
@@ -245,13 +245,6 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
         // v1.3.15: 压暗浓度——按住时把黑纱直接铺满当前界面（看到的就是
         // 轮盘展开时的真实背景效果），拖动实时变深变浅，松手落值、纱淡出。
         [self add:[self alphaRow:manager title:@"压暗浓度" key:FMHandleKey(win,@"wheelDimAlpha") def:FMHandleFloat(win,@"wheelDimAlpha",.18) tag:66]
-            to:rows group:FMWheelGroupBehavior];
-    }
-    [self add:[self switchRow:manager title:@"展开时清透玻璃（白纱，不模糊内容）" key:FMHandleKey(win,@"wheelGlassBackground") def:NO tag:64]
-        to:rows group:FMWheelGroupBehavior];
-    if(FMHandleBool(win,@"wheelGlassBackground",NO)) {
-        // v1.3.15: 玻璃浓度——同上，白纱实时预览。
-        [self add:[self alphaRow:manager title:@"玻璃浓度" key:FMHandleKey(win,@"wheelGlassAlpha") def:FMHandleFloat(win,@"wheelGlassAlpha",.25) tag:67]
             to:rows group:FMWheelGroupBehavior];
     }
     if(FMHostUI() && [LCOrbitMultitask isEnabled]) {

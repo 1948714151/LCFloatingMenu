@@ -494,13 +494,18 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     UIView *zone=[[UIView alloc] initWithFrame:frame];
     zone.backgroundColor=UIColor.clearColor;
     zone.accessibilityLabel=@"侧滑轮盘热区";
-    zone.accessibilityHint=@"按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
+    zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
     UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
                                                                         action:@selector(edgeZonePan:)];
     pan.delaysTouchesBegan=NO;
     pan.delaysTouchesEnded=NO;
     pan.cancelsTouchesInView=YES;
     [zone addGestureRecognizer:pan];
+    // v1.3.19: 轻点热区 = 弹后台切换菜单（与原把手「轻点进后台」一致）。
+    UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                        action:@selector(edgeHandleTapped:)];
+    tap.cancelsTouchesInView=NO;
+    [zone addGestureRecognizer:tap];
     UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                       action:@selector(edgeZoneHold:)];
     hold.minimumPressDuration=FMHoldOpenSeconds();

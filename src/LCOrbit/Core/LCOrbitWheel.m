@@ -110,6 +110,12 @@ static const NSInteger kWheelRunDotTag = 9405;
 @property(nonatomic) NSInteger lastHapticIndex;
 @property(nonatomic) CFTimeInterval lastHapticAt;
 @property(nonatomic, readwrite) BOOL iconSizeCapped;
+// v1.3.19: 角落 1/4 弧——cornerSide: -1 上角 / 1 下角 / 0 常规扇形。
+// cornerCenters 非空时 iconCenterAtIndex 全部改读它（含绕角重排后的位置），
+// cornerPoint 是入场动画的出发点（屏幕角）。
+@property(nonatomic) NSInteger cornerSide;
+@property(nonatomic, copy) NSArray<NSValue *> *cornerCenters;
+@property(nonatomic) CGPoint cornerPoint;
 @end
 
 @implementation LCOrbitWheel
@@ -222,14 +228,21 @@ static const NSInteger kWheelRunDotTag = 9405;
     self.homeGap = self.homeGap > 0 ? fmax(12, fmin(200, self.homeGap)) : kWheelHomeGap;
     self.facingLeft = self.center.x > width * .5;
     self.baseAngle = self.facingLeft ? M_PI : 0;
-    // Shrink the arc when the bead sits near the top or bottom edge, so no
-    // icon ends up outside the screen. The radius stays fixed, so only the
-    // ends pull in — reach and bulge keep their meaning.
+    // v1.3.19: 角落 1/4 弧（常驻）——半角先用用户设置的原值试探垂直空间：
+    // 只有一侧溢出屏幕时走绕角重排（见本方法末尾），扇形不再压缩；
+    // 两侧同时溢出（扇形比屏幕还高）时退回旧的压缩逻辑。半径始终不动。
     CGFloat headroom = MIN(self.center.y, height - self.center.y);
-    CGFloat available = headroom > 1 ? (headroom - 46) / MAX(headroom, 1) : 1;
-    if(headroom < 240) half = MAX(.55, half * MAX(.55, available));
-    CGFloat reachLimit = headroom - self.iconSize * .5 - 6;
-    if(reachLimit < self.radius) half = MIN(half, (CGFloat)asin((double)MAX(0, reachLimit) / MAX(self.radius, 1)));
+    CGFloat topSafeProbe = self.iconSize * .5 + 8;
+    CGFloat upExtent = self.radius * (CGFloat)sin((double)half);
+    BOOL topOverflow = self.center.y - upExtent < topSafeProbe;
+    BOOL bottomOverflow = self.center.y + upExtent > height - topSafeProbe;
+    self.cornerSide = (topOverflow != bottomOverflow) ? (topOverflow ? -1 : 1) : 0;
+    if(!self.cornerSide) {
+        CGFloat available = headroom > 1 ? (headroom - 46) / MAX(headroom, 1) : 1;
+        if(headroom < 240) half = MAX(.55, half * MAX(.55, available));
+        CGFloat reachLimit = headroom - self.iconSize * .5 - 6;
+        if(reachLimit < self.radius) half = MIN(half, (CGFloat)asin((double)MAX(0, reachLimit) / MAX(self.radius, 1)));
+    }
     self.halfAngle = MAX(.55, half);
     // One entry may be pinned to the bottom of the ring instead of taking a
     // place on the arc; it then does not count toward the arc spacing.
@@ -261,7 +274,7 @@ static const NSInteger kWheelRunDotTag = 9405;
     // dropped for this layout (outerScale = 0) — never an icon off screen.
     self.outerScale = 0;
     self.outerHalfAngle = 0;
-    if(self.outerArcCount > 0) {
+    if(self.outerArcCount > 0 && self.cornerSide == 0) {
         CGFloat outer = kWheelOuterScale;
         CGFloat farX = self.facingLeft ? self.center.x : width - self.center.x;
         // Keep at least one icon's width of margin from the screen edge.
@@ -318,6 +331,88 @@ static const NSInteger kWheelRunDotTag = 9405;
         if(self.iconSize > fits + .5) {
             self.iconSizeCapped = YES;
             self.iconSize = MAX(20, fits);
+        }
+    }
+    // v1.3.19: 角落 1/4 弧重排——溢出图标以屏幕角为极点：极径保留（各图标
+    // 自己到角的距离，间距感不变、位置自动微调），越界的极角夹回「安全边界
+    // 射线」（上角 θ=π−asin(safe/r)，该射线上 y 恰好 = safe），再沿射线按
+    // 最小间距排开，图标一个贴一个沿屏幕边从角里排出来。屏幕中部的常规
+    // 位置零改动；外圈在角落模式不铺开（outerScale 已置 0，改按名义外圈
+    // 半径取基础位置后同样参与绕角）。
+    self.cornerCenters = nil;
+    self.cornerPoint = CGPointZero;
+    if(self.cornerSide != 0) {
+        BOOL top = self.cornerSide < 0;
+        CGPoint C = top ? CGPointMake(width, 0) : CGPointMake(width, height);
+        CGFloat safe = self.iconSize * .5 + 8;
+        CGFloat minChord = self.iconSize + kWheelMinIconAir;
+        CGFloat rMin = MAX(self.iconSize + safe,
+                           (CGFloat)hypot((double)(self.center.x - C.x), (double)(self.center.y - C.y)) * .55);
+        NSMutableArray<NSValue *> *centers = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+        NSMutableIndexSet *wrapped = [NSMutableIndexSet indexSet];
+        for(NSInteger i = 0; i < count; i++) {
+            CGPoint p;
+            if(i == self.dockIndex) {
+                CGFloat y = self.center.y + self.shapeReach;
+                p = CGPointMake(self.center.x, MIN(y, height - self.iconSize * .5 - 6));
+            } else if([self.items[(NSUInteger)i][@"ring"] boolValue]) {
+                // 角落模式外圈不铺开（outerScale=0）：按名义外圈参数取基础
+                // 位置，再和内圈一起参与绕角重排。
+                CGFloat scale = self.outerScale > 0 ? self.outerScale : kWheelOuterScale;
+                CGFloat outerHalf = self.outerHalfAngle > 0 ? self.outerHalfAngle
+                                                            : self.halfAngle * kWheelOuterAngleShrink;
+                CGFloat t = (self.outerArcCount > 1) ? ((CGFloat)[self outerOrdinalForIndex:i] / (CGFloat)(self.outerArcCount - 1)) : 0;
+                if(self.facingLeft) t = 1.0f - t;
+                CGFloat a = self.baseAngle - outerHalf + t * (outerHalf * 2);
+                p = CGPointMake(self.center.x + (CGFloat)cos((double)a) * self.radius * scale * self.belly,
+                                self.center.y + (CGFloat)sin((double)a) * self.radius * scale);
+            } else {
+                CGFloat a = [self angleForOrdinal:[self arcOrdinalForIndex:i] count:self.arcCount];
+                p = CGPointMake(self.center.x + (CGFloat)cos((double)a) * self.radius * self.belly,
+                                self.center.y + (CGFloat)sin((double)a) * self.radius);
+            }
+            BOOL out = top ? (p.y < safe) : (p.y > height - safe);
+            if(out) [wrapped addIndex:(NSUInteger)i];
+            [centers addObject:[NSValue valueWithCGPoint:p]];
+        }
+        if(wrapped.count) {
+            self.cornerPoint = C;
+            // 溢出图标统一贴到安全边界射线（上角 y=safe 的水平线），极径取
+            // 「自己到角的距离、不低于 rMin」。
+            for(NSUInteger i in wrapped) {
+                CGPoint p = centers[i].CGPointValue;
+                CGFloat dx = p.x - C.x, dy = p.y - C.y;
+                CGFloat r = MAX((CGFloat)hypot((double)dx, (double)dy), rMin);
+                CGFloat phi = (CGFloat)asin((double)fmin(.999, safe / MAX(r, safe + 1)));
+                CGFloat theta = top ? (CGFloat)M_PI - phi : -(CGFloat)M_PI + phi;
+                CGPoint q = CGPointMake(C.x + (CGFloat)cos((double)theta) * r,
+                                        C.y + (CGFloat)sin((double)theta) * r);
+                q.x = MIN(q.x, width - safe);
+                [centers replaceObjectAtIndex:i withObject:[NSValue valueWithCGPoint:q]];
+            }
+            // 沿射线按极径排序，相邻间距不足 minChord 就往外推（自动微调）。
+            NSArray<NSNumber *> *sorted = [wrapped.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+                CGPoint pa = centers[a.unsignedIntegerValue].CGPointValue;
+                CGPoint pb = centers[b.unsignedIntegerValue].CGPointValue;
+                CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
+                CGFloat db = (CGFloat)hypot((double)(pb.x - C.x), (double)(pb.y - C.y));
+                return da < db ? NSOrderedAscending : (da > db ? NSOrderedDescending : NSOrderedSame);
+            }];
+            CGFloat prevR = -1;
+            for(NSNumber *k in sorted) {
+                NSUInteger i = k.unsignedIntegerValue;
+                CGPoint q = centers[i].CGPointValue;
+                CGFloat dx = q.x - C.x, dy = q.y - C.y;
+                CGFloat r = (CGFloat)hypot((double)dx, (double)dy);
+                CGFloat theta = (CGFloat)atan2((double)dy, (double)dx);
+                if(prevR > 0 && r - prevR < minChord) r = prevR + minChord;
+                prevR = r;
+                CGPoint q2 = CGPointMake(C.x + (CGFloat)cos((double)theta) * r,
+                                         C.y + (CGFloat)sin((double)theta) * r);
+                q2.x = MIN(q2.x, width - safe);
+                [centers replaceObjectAtIndex:i withObject:[NSValue valueWithCGPoint:q2]];
+            }
+            self.cornerCenters = [centers copy];
         }
     }
 }
@@ -651,6 +746,9 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
 }
 
 - (CGPoint)iconCenterAtIndex:(NSInteger)index {
+    // v1.3.19: 角落模式下位置全部来自 layoutInSize 预计算的数组（含绕角重排）。
+    if(self.cornerCenters && index >= 0 && index < (NSInteger)self.cornerCenters.count)
+        return [self.cornerCenters[(NSUInteger)index] CGPointValue];
     if(index == self.dockIndex) {
         // Pinned straight below the bead at the shape's near extent: always
         // reachable, never off screen.
@@ -686,12 +784,15 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
         // for while a thumb is moving.
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        self.ringLayer.opacity = 1;
-        // The desktop strip normally lights up only once the finger has
-        // crossed into it; a preview has no finger, so it shows from the start
-        // or the "yellow arc distance" slider would move something invisible.
-        self.homeArcLayer.opacity = 1;
-        if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
+        // v1.3.19: 角落模式环带/黄弧不画（形状对不上绕角图标）。
+        if(!self.cornerCenters) {
+            self.ringLayer.opacity = 1;
+            // The desktop strip normally lights up only once the finger has
+            // crossed into it; a preview has no finger, so it shows from the start
+            // or the "yellow arc distance" slider would move something invisible.
+            self.homeArcLayer.opacity = 1;
+            if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
+        }
         [CATransaction commit];
         for(UIImageView *image in self.iconViews) {
             image.alpha = 1;
@@ -707,8 +808,10 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     }
     [CATransaction begin];
     [CATransaction setAnimationDuration:.12];
-    self.ringLayer.opacity = 1;
-    if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
+    if(!self.cornerCenters) {
+        self.ringLayer.opacity = 1;
+        if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
+    }
     [CATransaction commit];
     // v1.3.13: 背景层跟弧线同步淡入（0.16 秒，缓出——微微沉下去的感觉）。
     [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionCurveEaseOut
@@ -717,12 +820,41 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
         if(self.backgroundDimView) self.backgroundDimView.alpha = 1;
     } completion:nil];
     // v1.3.8: 入场动画/显隐打容器（图标和绿点作为整体缩放淡入）。
+    // v1.3.19: 角落模式——按「离角距离」从近到远逐个弹出，起点在角附近，
+    // 图标一个接一个从角落里钻出来；常规模式保持原顺序节奏不变。
+    NSArray<NSNumber *> *popOrder = nil;
+    CGPoint C = self.cornerPoint;
+    if(self.cornerCenters) {
+        NSMutableArray<NSNumber *> *idx = [NSMutableArray arrayWithCapacity:self.iconHolders.count];
+        for(NSInteger i = 0; i < (NSInteger)self.iconHolders.count; i++) [idx addObject:@(i)];
+        popOrder = [idx sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+            CGPoint pa = [self iconCenterAtIndex:a.integerValue];
+            CGPoint pb = [self iconCenterAtIndex:b.integerValue];
+            CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
+            CGFloat db = (CGFloat)hypot((double)(pb.x - C.x), (double)(pb.y - C.y));
+            return da < db ? NSOrderedAscending : (da > db ? NSOrderedDescending : NSOrderedSame);
+        }];
+    }
     [self.iconHolders enumerateObjectsUsingBlock:^(UIView *holder, NSUInteger index, BOOL *stop) {
-        [UIView animateWithDuration:.34 delay:index * .018
+        CGFloat delay = index * .018;
+        if(popOrder) {
+            delay = (CGFloat)[popOrder indexOfObject:@((NSInteger)index)] * .018;
+            CGPoint final = [self iconCenterAtIndex:(NSInteger)index];
+            CGFloat dx = final.x - C.x, dy = final.y - C.y;
+            CGFloat len = (CGFloat)hypot((double)dx, (double)dy);
+            if(len < 1) { dx = -1; dy = 0; len = 1; }
+            CGPoint start = CGPointMake(C.x + dx / len * 26, C.y + dy / len * 26);
+            CGFloat halfIcon = holder.bounds.size.width * .5 + 2;
+            start.x = MIN(start.x, self.view.bounds.size.width - halfIcon);
+            start.y = MIN(MAX(start.y, halfIcon + 6), self.view.bounds.size.height - halfIcon - 6);
+            holder.center = start;
+        }
+        [UIView animateWithDuration:.34 delay:delay
              usingSpringWithDamping:.62 initialSpringVelocity:.3
                             options:UIViewAnimationOptionAllowUserInteraction
                          animations:^{
             holder.transform = CGAffineTransformIdentity;
+            if(popOrder) holder.center = [self iconCenterAtIndex:(NSInteger)index];
             UIImageView *image = (index < self.iconViews.count) ? self.iconViews[index] : nil;
             if(image) image.alpha = 1;
         } completion:nil];
@@ -785,9 +917,29 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
         }
     }
     if(index != self.hoverIndex) [self reflectHover:index];
+    // v1.3.19: 角落模式补命中——绕角图标离轮盘中心远，按层判会被当成
+    // 「桌面层」；角落模式允许跨层严格命中，压住图标时层强制回 0
+    // （松手开 App 而不是回桌面）。
+    if(self.cornerCenters && index < 0 && distance >= self.deadZone) {
+        CGFloat hit = self.iconSize * .75;
+        CGFloat best = hit;
+        for(NSInteger i = 0; i < (NSInteger)self.items.count; i++) {
+            if(i == self.dockIndex) continue;
+            CGPoint c = [self iconCenterAtIndex:i];
+            CGFloat d = (CGFloat)hypot((double)(point.x - c.x), (double)(point.y - c.y));
+            if(d <= best) { best = d; index = i; }
+        }
+        if(index >= 0 && self.tier != 0) {
+            self.tier = 0;
+            [self reflectTier];
+        }
+    }
 }
 
 - (void)reflectTier {
+    // v1.3.19: 角落模式下环带/黄弧形状跟绕角图标对不上，保持隐藏；
+    // 「推过图标区回桌面」仍按层判定照常工作。
+    if(self.cornerCenters) return;
     BOOL home = self.tier >= 1;
     [CATransaction begin];
     [CATransaction setAnimationDuration:.16];

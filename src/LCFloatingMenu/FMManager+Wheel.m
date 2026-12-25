@@ -373,7 +373,7 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     // v1.3.18.39: 图标大小改为固定点数 16~48（旧"跟随转盘"值 0 归到默认 28）。
     CGFloat iconSize=FMHandleFloat(self.window,@"wheelIconSize",28);
     if(iconSize<=0) iconSize=28;
-    wheel.iconSizeOverride=Clamp(iconSize,16,48);
+    wheel.iconSizeOverride=Clamp(iconSize,16,60);
     // v1.3.13: 背景效果——压暗/清透玻璃（两个独立开关，可叠加，都默认关）。
     // v1.3.14: 玻璃改真·清透（纯 alpha 白纱，不模糊），浓度各一根滑杆。
     wheel.dimBackground=FMHandleBool(self.window,@"wheelDimBackground",NO);

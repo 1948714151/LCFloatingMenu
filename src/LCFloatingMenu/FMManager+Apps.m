@@ -597,8 +597,7 @@
                 [items addObject:@[@"pip.exit",NSStringFromSelector(@selector(closePictureInPicture)),@"关闭画中画"]];
         }
         if(!FMHostUI()) {
-            if(BoolPref(@"showRestart",YES))
-                [items addObject:@[@"arrow.clockwise",NSStringFromSelector(@selector(restart)),@"重新启动"]];
+            // v1.3.19: 「重新启动」按钮删除（开关已下线）。
             [items addObject:@[@"house.fill",NSStringFromSelector(@selector(goHome)),@"返回 LiveContainer"]];
         }
         [items addObjectsFromArray:@[

@@ -201,7 +201,8 @@
             // LCOrbitAudioGuard 一直在读这个键，此前开关锁在导航根不可达的
             // 死页里，用户从来没见过它。v1.3.18.31: 「最小化省电保护」删除——
             // 它钩的方法只存在于 LC 修改版，官方版上开关是纯摆设。
-            [self settingSwitch:s title:@"回前台不打断音乐" key:@"audioGuardEnabled" defaultValue:YES tag:41];
+            // v1.3.19: 「回前台不打断音乐」开关删除——引擎 LCOrbitAudioGuard
+            // 仍按默认开（YES）运行，行为不变，只是设置页不再显示。
         }
         [self section:@"屏幕与旋转" sub:@"开启后跟随设备自由进入横屏自适应，播放视频时可保持屏幕常亮防息屏。" in:s];
         UIView *sw1=[self switchRowWithTitle:@"横屏自适应" key:@"unlockOrientation" defaultValue:YES tag:22];
@@ -225,19 +226,9 @@
         [self settingHapticSlider:s];
         [self spacer:s size:14];
         [self section:@"应用切换" sub:nil in:s];
-        UIView *sw4=[self switchRowWithTitle:@"抽屉里最近使用的排前面" key:@"recentAppsFirst" defaultValue:NO tag:20];
-        // 启动时自动打开上次退出或使用的页面（若在 LC 主页退出则停留在主页，在子 App 退出则打开子 App）
-        UIView *sw7=[self switchRowWithTitle:@"启动上次选择的页面" key:@"autoLaunchLastApp" defaultValue:NO tag:26];
         UIView *sw5=[self switchRowWithTitle:@"切换前二次确认" key:@"confirm" defaultValue:YES tag:2];
-        UIView *sw6=[self switchRowWithTitle:@"显示重启按钮" key:@"showRestart" defaultValue:YES tag:3];
-        // v1.3.18.25: 「抽屉里最近使用的排前面」只管抽屉列表（recentOpenedAppKeys），
-        // 轮盘模式抽屉整个退场，这行没有落点就不显示；切回微珠/系统（LC）再出现。
-        // 开关已存的值不动，只是行不画出来。
         NSMutableArray *appSwitchRows=[NSMutableArray array];
-        if([self switchGestureIndex]!=2) [appSwitchRows addObject:sw4];
-        [appSwitchRows addObject:sw7];
         [appSwitchRows addObject:sw5];
-        [appSwitchRows addObject:sw6];
         UIView *appCard=FMCreateGroupedCard(appSwitchRows,16);
         if(appCard) [s addArrangedSubview:appCard];
         // v1.3.1: 手势整组搬到外观分节（日间与夜间下面）了，行为页不再重复。
@@ -945,7 +936,7 @@
     [self spacer:s size:4];
     [self section:@"外观与位置" sub:nil in:s];
     [self settingSlider:s title:@"当前 App 微珠透明度" key:[@"appAlpha." stringByAppendingString:GuestID()] min:.20 max:1 def:FloatPref(@"idleAlpha",.72) tag:12];
-    [self settingSwitch:s title:@"双击展开（游戏防误触）" key:[@"doubleTap." stringByAppendingString:GuestID()] defaultValue:NO tag:8];
+    // v1.3.19: 「双击展开」删除——切换手势选侧滑轮盘时轻点即呼出，双击无落点。
     [self spacer:s size:4];
     [self section:@"单任务切换行为" sub:nil in:s];
     [self settingSwitch:s title:@"当前 App 切换前确认" key:AppPref() defaultValue:BoolPref(@"confirm",YES) tag:4];
@@ -1060,16 +1051,13 @@
         // v1.3.2: case 1（haptic，已由触觉滑杆 tag 113 接管）与 case 27
         // （adaptiveActivePreviewOnly，全库无 tag:27 开关）两个死分支已删。
         case 2:key=@"confirm";break;
-        case 3:key=@"showRestart";break;
+        // v1.3.19: case 3（showRestart）、8（doubleTap.）、20（recentAppsFirst）、
+        // 26（autoLaunchLastApp）、41（audioGuardEnabled）对应开关已删。
         case 7:key=[@"override." stringByAppendingString:GuestID()];break;
-        case 8:key=[@"doubleTap." stringByAppendingString:GuestID()];break;
-        case 20:key=@"recentAppsFirst";break;
         case 22:key=@"unlockOrientation";break;
         case 23:key=@"keepScreenAwake";break;
         case 24:key=@"lockBanRightLandscape";break;
-        case 26:key=@"autoLaunchLastApp";break;
         case 28:key=@"keepAliveEnabled";break;
-        case 41:key=@"audioGuardEnabled";break;
         // v1.3.18.31: 「最小化省电保护」（42→audioSceneGuardEnabled）删除——
         // 它钩的 czfSetSceneForeground: 只存在于 LC 修改版，官方版是纯摆设。
         case 36:key=@"hideOrbLandscape";break;
@@ -1283,11 +1271,9 @@
 }
 - (void)performResetAllSettings {
     [self resetDockSettings];
-    SetPref(@"showRestart",@YES);
     SetPref(@"haptic",@YES);
     FMStagePreference(@"hapticStrength",@(.5));
     FMCommitStagedPreferences();
-    SetPref(@"recentAppsFirst",@NO);
     SetPref(@"appearanceMode",@(0));
     SetPref(@"unlockOrientation",@YES);
     SetPref(@"lockBanRightLandscape",@YES);

@@ -53,12 +53,13 @@ static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-// v1.3.18.37: 手动检查更新。点一次发一次请求，读完即弃；15 秒超时兜底。
+// v1.3.18.37: 手动检查更新。点一次发一次请求，读完即弃；v1.3.19: 25 秒超时
+// （大陆访问 GitHub API 时好时坏，15 秒偏紧），失败提示加"稍后再试"。
 - (void)checkForUpdate {
     if(self.presentedViewController) return;
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:
         [NSURL URLWithString:FMUpdateLatestAPI]];
-    request.timeoutInterval=15;
+    request.timeoutInterval=25;
     // GitHub API 对缺 User-Agent 的请求回 403，必须带。
     [request setValue:@"LCFloatingMenu-UpdateCheck" forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
@@ -84,7 +85,7 @@ static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {
 }
 - (void)finishUpdateCheckWithData:(NSData *)data error:(NSError *)error {
     if(error || !data.length) {
-        [self presentAlertTitle:@"检查失败" message:error.localizedDescription?:@"网络无响应，请检查网络后重试。"];
+        [self presentAlertTitle:@"检查失败" message:[NSString stringWithFormat:@"%@\n大陆访问 GitHub 时好时坏，请稍后再试。",error.localizedDescription?:@"网络无响应，请检查网络。"]];
         return;
     }
     NSError *parseError=nil;
@@ -317,7 +318,7 @@ static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {
     [manager section:@"管理与支持" sub:nil in:stack];
     // v1.3.2: badge 颜色统一改系统色（自动适配深浅模式，清透不发闷），
     // 替换原先的硬编码 RGB（暗色下不变色的问题）。
-    UIControl *apps=[self navigationRow:@"应用管理" subtitle:@"收藏、排序与独立设置"
+    UIControl *apps=[self navigationRow:@"应用排序" subtitle:@"收藏、排序与独立设置"
                                 symbol:@"square.stack.3d.up.fill"
                             badgeColor:UIColor.systemBlueColor
                                 action:@selector(openApps)];
