@@ -333,12 +333,10 @@ static const NSInteger kWheelRunDotTag = 9405;
             self.iconSize = MAX(20, fits);
         }
     }
-    // v1.3.19: 角落 1/4 弧重排——溢出图标以屏幕角为极点：极径保留（各图标
-    // 自己到角的距离，间距感不变、位置自动微调），越界的极角夹回「安全边界
-    // 射线」（上角 θ=π−asin(safe/r)，该射线上 y 恰好 = safe），再沿射线按
-    // 最小间距排开，图标一个贴一个沿屏幕边从角里排出来。屏幕中部的常规
-    // 位置零改动；外圈在角落模式不铺开（outerScale 已置 0，改按名义外圈
-    // 半径取基础位置后同样参与绕角）。
+    // v1.3.19: 角落 1/4 弧重排——溢出图标以屏幕角为圆心排上**正圆**：
+    // 半径取锚点（界内离边界最近的图标）到角的距离，所有溢出图标等角距
+    // 铺开（间距 = 图标+最小空隙），圆放不下就自动撑大半径；扇形到正圆
+    // 在锚点处自然续接。屏幕中部的常规位置零改动。
     self.cornerCenters = nil;
     self.cornerPoint = CGPointZero;
     if(self.cornerSide != 0) {
@@ -346,10 +344,10 @@ static const NSInteger kWheelRunDotTag = 9405;
         CGPoint C = top ? CGPointMake(width, 0) : CGPointMake(width, height);
         CGFloat safe = self.iconSize * .5 + 8;
         CGFloat minChord = self.iconSize + kWheelMinIconAir;
-        CGFloat rMin = MAX(self.iconSize + safe,
-                           (CGFloat)hypot((double)(self.center.x - C.x), (double)(self.center.y - C.y)) * .55);
         NSMutableArray<NSValue *> *centers = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
         NSMutableArray<NSNumber *> *wrapped = [NSMutableArray array];
+        __block CGPoint anchorP = CGPointZero;
+        __block CGFloat bestGap = CGFLOAT_MAX;
         for(NSInteger i = 0; i < count; i++) {
             CGPoint p;
             if(i == self.dockIndex) {
@@ -372,46 +370,54 @@ static const NSInteger kWheelRunDotTag = 9405;
                                 self.center.y + (CGFloat)sin((double)a) * self.radius);
             }
             BOOL out = top ? (p.y < safe) : (p.y > height - safe);
-            if(out) [wrapped addObject:@(i)];
+            if(out) {
+                [wrapped addObject:@(i)];
+            } else {
+                CGFloat gap = top ? (p.y - safe) : (height - safe - p.y);
+                if(gap < bestGap) { bestGap = gap; anchorP = p; }
+            }
             [centers addObject:[NSValue valueWithCGPoint:p]];
         }
         if(wrapped.count) {
             self.cornerPoint = C;
-            // 溢出图标统一贴到安全边界射线（上角 y=safe 的水平线），极径取
-            // 「自己到角的距离、不低于 rMin」。
-            for(NSNumber *wi in wrapped) {
-                NSUInteger i = wi.unsignedIntegerValue;
-                CGPoint p = centers[i].CGPointValue;
-                CGFloat dx = p.x - C.x, dy = p.y - C.y;
-                CGFloat r = MAX((CGFloat)hypot((double)dx, (double)dy), rMin);
-                CGFloat phi = (CGFloat)asin((double)fmin(.999, safe / MAX(r, safe + 1)));
-                CGFloat theta = top ? (CGFloat)M_PI - phi : -(CGFloat)M_PI + phi;
-                CGPoint q = CGPointMake(C.x + (CGFloat)cos((double)theta) * r,
-                                        C.y + (CGFloat)sin((double)theta) * r);
-                q.x = MIN(q.x, width - safe);
-                [centers replaceObjectAtIndex:i withObject:[NSValue valueWithCGPoint:q]];
+            // 正圆半径：锚点到角的距离，夹进 [rMin, rMax]；角域放不下全部
+            // 溢出图标时按最小间距撑大半径（迭代两次收敛）。
+            CGFloat rArc = (bestGap < CGFLOAT_MAX)
+                ? (CGFloat)hypot((double)(anchorP.x - C.x), (double)(anchorP.y - C.y))
+                : 0;
+            CGFloat rMin = MAX(self.iconSize + safe, self.iconSize * 1.2);
+            CGFloat rMax = width - safe - 8;
+            rArc = MIN(MAX(rArc, rMin), rMax);
+            CGFloat thetaStart = (bestGap < CGFLOAT_MAX)
+                ? (CGFloat)atan2((double)(anchorP.y - C.y), (double)(anchorP.x - C.x))
+                : (top ? (CGFloat)M_PI_2 + .02 : -(CGFloat)M_PI_2 - .02);
+            CGFloat phi = 0, thetaMax = 0, span = 0, dTheta = 0;
+            for(NSInteger it = 0; it < 3; it++) {
+                phi = (CGFloat)asin((double)fmin(.999, safe / rArc));
+                thetaMax = top ? (CGFloat)M_PI - phi : -(CGFloat)M_PI + phi;
+                span = (CGFloat)fabs((double)(thetaMax - thetaStart));
+                dTheta = minChord / rArc;
+                if(span > .01 && dTheta * (CGFloat)wrapped.count > span)
+                    rArc = minChord * (CGFloat)wrapped.count / span;
+                else break;
             }
-            // 沿射线按极径排序，相邻间距不足 minChord 就往外推（自动微调）。
+            thetaStart = top ? MIN(thetaStart, thetaMax - dTheta * .5)
+                             : MAX(thetaStart, thetaMax + dTheta * .5);
+            // 溢出图标按「到锚点的距离」排（沿扇形自然续接），正圆等角距排布。
             NSArray<NSNumber *> *sorted = [wrapped sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
                 CGPoint pa = centers[a.unsignedIntegerValue].CGPointValue;
                 CGPoint pb = centers[b.unsignedIntegerValue].CGPointValue;
-                CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
-                CGFloat db = (CGFloat)hypot((double)(pb.x - C.x), (double)(pb.y - C.y));
+                CGFloat da = (CGFloat)hypot((double)(pa.x - anchorP.x), (double)(pa.y - anchorP.y));
+                CGFloat db = (CGFloat)hypot((double)(pb.x - anchorP.x), (double)(pb.y - anchorP.y));
                 return da < db ? NSOrderedAscending : (da > db ? NSOrderedDescending : NSOrderedSame);
             }];
-            CGFloat prevR = -1;
-            for(NSNumber *k in sorted) {
-                NSUInteger i = k.unsignedIntegerValue;
-                CGPoint q = centers[i].CGPointValue;
-                CGFloat dx = q.x - C.x, dy = q.y - C.y;
-                CGFloat r = (CGFloat)hypot((double)dx, (double)dy);
-                CGFloat theta = (CGFloat)atan2((double)dy, (double)dx);
-                if(prevR > 0 && r - prevR < minChord) r = prevR + minChord;
-                prevR = r;
-                CGPoint q2 = CGPointMake(C.x + (CGFloat)cos((double)theta) * r,
-                                         C.y + (CGFloat)sin((double)theta) * r);
-                q2.x = MIN(q2.x, width - safe);
-                [centers replaceObjectAtIndex:i withObject:[NSValue valueWithCGPoint:q2]];
+            CGFloat theta = thetaStart;
+            for(NSNumber *wi in sorted) {
+                theta = top ? MIN(theta + dTheta, thetaMax) : MAX(theta - dTheta, thetaMax);
+                CGPoint q = CGPointMake(C.x + (CGFloat)cos((double)theta) * rArc,
+                                        C.y + (CGFloat)sin((double)theta) * rArc);
+                q.x = MIN(q.x, width - safe);
+                [centers replaceObjectAtIndex:wi.unsignedIntegerValue withObject:[NSValue valueWithCGPoint:q]];
             }
             self.cornerCenters = [centers copy];
         }
@@ -821,41 +827,36 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
         if(self.backgroundDimView) self.backgroundDimView.alpha = 1;
     } completion:nil];
     // v1.3.8: 入场动画/显隐打容器（图标和绿点作为整体缩放淡入）。
-    // v1.3.19: 角落模式——按「离角距离」从近到远逐个弹出，起点在角附近，
-    // 图标一个接一个从角落里钻出来；常规模式保持原顺序节奏不变。
-    NSArray<NSNumber *> *popOrder = nil;
-    CGPoint C = self.cornerPoint;
-    if(self.cornerCenters) {
-        NSMutableArray<NSNumber *> *idx = [NSMutableArray arrayWithCapacity:self.iconHolders.count];
-        for(NSInteger i = 0; i < (NSInteger)self.iconHolders.count; i++) [idx addObject:@(i)];
-        popOrder = [idx sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
-            CGPoint pa = [self iconCenterAtIndex:a.integerValue];
-            CGPoint pb = [self iconCenterAtIndex:b.integerValue];
-            CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
-            CGFloat db = (CGFloat)hypot((double)(pb.x - C.x), (double)(pb.y - C.y));
-            return da < db ? NSOrderedAscending : (da > db ? NSOrderedDescending : NSOrderedSame);
-        }];
-    }
+    // v1.3.19: 角落模式——按「离角距离」从近到远逐个弹出，起点在屏幕角。
+    // v1.3.20: 常规展开同样逐个弹出（起点=把手/呼出点）；弹性调低
+    // （damping .85、初速 0），落位干脆不晃，整体节奏舒缓一点。
+    CGPoint C = (self.cornerCenters.count > 0) ? self.cornerPoint : self.center;
+    NSMutableArray<NSNumber *> *idx = [NSMutableArray arrayWithCapacity:self.iconHolders.count];
+    for(NSInteger i = 0; i < (NSInteger)self.iconHolders.count; i++) [idx addObject:@(i)];
+    NSArray<NSNumber *> *popOrder = [idx sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+        CGPoint pa = [self iconCenterAtIndex:a.integerValue];
+        CGPoint pb = [self iconCenterAtIndex:b.integerValue];
+        CGFloat da = (CGFloat)hypot((double)(pa.x - C.x), (double)(pa.y - C.y));
+        CGFloat db = (CGFloat)hypot((double)(pb.x - C.x), (double)(pb.y - C.y));
+        return da < db ? NSOrderedAscending : (da > db ? NSOrderedDescending : NSOrderedSame);
+    }];
     [self.iconHolders enumerateObjectsUsingBlock:^(UIView *holder, NSUInteger index, BOOL *stop) {
-        CGFloat delay = index * .018;
-        if(popOrder) {
-            delay = (CGFloat)[popOrder indexOfObject:@((NSInteger)index)] * .018;
-            CGPoint final = [self iconCenterAtIndex:(NSInteger)index];
-            CGFloat dx = final.x - C.x, dy = final.y - C.y;
-            CGFloat len = (CGFloat)hypot((double)dx, (double)dy);
-            if(len < 1) { dx = -1; dy = 0; len = 1; }
-            CGPoint start = CGPointMake(C.x + dx / len * 26, C.y + dy / len * 26);
-            CGFloat halfIcon = holder.bounds.size.width * .5 + 2;
-            start.x = MIN(start.x, self.view.bounds.size.width - halfIcon);
-            start.y = MIN(MAX(start.y, halfIcon + 6), self.view.bounds.size.height - halfIcon - 6);
-            holder.center = start;
-        }
-        [UIView animateWithDuration:.34 delay:delay
-             usingSpringWithDamping:.62 initialSpringVelocity:.3
+        CGFloat delay = (CGFloat)[popOrder indexOfObject:@((NSInteger)index)] * .018;
+        CGPoint final = [self iconCenterAtIndex:(NSInteger)index];
+        CGFloat dx = final.x - C.x, dy = final.y - C.y;
+        CGFloat len = (CGFloat)hypot((double)dx, (double)dy);
+        if(len < 1) { dx = -1; dy = 0; len = 1; }
+        CGPoint start = CGPointMake(C.x + dx / len * 24, C.y + dy / len * 24);
+        CGFloat halfIcon = holder.bounds.size.width * .5 + 2;
+        start.x = MIN(MAX(start.x, halfIcon), self.view.bounds.size.width - halfIcon);
+        start.y = MIN(MAX(start.y, halfIcon + 6), self.view.bounds.size.height - halfIcon - 6);
+        holder.center = start;
+        [UIView animateWithDuration:.30 delay:delay
+             usingSpringWithDamping:.85 initialSpringVelocity:.0
                             options:UIViewAnimationOptionAllowUserInteraction
                          animations:^{
             holder.transform = CGAffineTransformIdentity;
-            if(popOrder) holder.center = [self iconCenterAtIndex:(NSInteger)index];
+            holder.center = final;
             UIImageView *image = (index < self.iconViews.count) ? self.iconViews[index] : nil;
             if(image) image.alpha = 1;
         } completion:nil];
