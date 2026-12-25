@@ -1,6 +1,30 @@
 // FMSettingsRoot.m — 设置首页：分组卡片、备份/恢复配置、关于/版本、各分页入口。
 #import "FMInternal.h"
 
+// v1.3.18.37: 自更新检查。只在用户点"检查更新"时发一次请求，不轮询、不写盘。
+// 版本信息和下载页都指向 GitHub Releases（tag 与 FM_MENU_VERSION 同名，如 1.3.18.37）。
+static NSString * const FMUpdateLatestAPI=
+    @"https://api.github.com/repos/WWJ345-AI/LCFloatingMenu/releases/latest";
+static NSString * const FMUpdateReleasesPage=
+    @"https://github.com/WWJ345-AI/LCFloatingMenu/releases/latest";
+
+// 点分版本号逐段比较（"1.3.18.36" 这类格式）：只认整数段，段数不同按 0 补齐。
+static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {
+    a=a?:@"";
+    b=b?:@"";
+    if([a hasPrefix:@"v"]||[a hasPrefix:@"V"]) a=[a substringFromIndex:1];
+    if([b hasPrefix:@"v"]||[b hasPrefix:@"V"]) b=[b substringFromIndex:1];
+    NSArray<NSString*> *pa=[a componentsSeparatedByString:@"."];
+    NSArray<NSString*> *pb=[b componentsSeparatedByString:@"."];
+    NSUInteger n=MAX(pa.count,pb.count);
+    for(NSUInteger i=0;i<n;i++) {
+        NSInteger va=i<pa.count?pa[i].integerValue:0;
+        NSInteger vb=i<pb.count?pb[i].integerValue:0;
+        if(va!=vb) return va>vb?NSOrderedDescending:NSOrderedAscending;
+    }
+    return NSOrderedSame;
+}
+
 @implementation FMSettingsRootController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -27,6 +51,65 @@
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
         message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+// v1.3.18.37: 手动检查更新。点一次发一次请求，读完即弃；15 秒超时兜底。
+- (void)checkForUpdate {
+    if(self.presentedViewController) return;
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:FMUpdateLatestAPI]];
+    request.timeoutInterval=15;
+    // GitHub API 对缺 User-Agent 的请求回 403，必须带。
+    [request setValue:@"LCFloatingMenu-UpdateCheck" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    UIAlertController *wait=[UIAlertController alertControllerWithTitle:@"正在检查更新…"
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakself=self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakself) strongSelf=weakself;
+        if(!strongSelf || !strongSelf.isSettingsRootVisible) return;
+        if(strongSelf.presentedViewController) return;
+        [strongSelf presentViewController:wait animated:YES completion:nil];
+    });
+    [[NSURLSession.sharedSession dataTaskWithRequest:request
+        completionHandler:^(NSData *data,NSURLResponse *response,NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakself) strongSelf=weakself;
+            if(!strongSelf) return;
+            [wait dismissViewControllerAnimated:NO completion:^{
+                [strongSelf finishUpdateCheckWithData:data error:error];
+            }];
+        });
+    }] resume];
+}
+- (void)finishUpdateCheckWithData:(NSData *)data error:(NSError *)error {
+    if(error || !data.length) {
+        [self presentAlertTitle:@"检查失败" message:error.localizedDescription?:@"网络无响应，请检查网络后重试。"];
+        return;
+    }
+    NSError *parseError=nil;
+    id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
+    NSString *tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
+    if(![tag isKindOfClass:NSString.class] || !tag.length) {
+        [self presentAlertTitle:@"检查失败" message:@"GitHub 返回里没有版本号，请稍后再试。"];
+        return;
+    }
+    if(FMCompareVersionTag(tag,FM_MENU_VERSION)!=NSOrderedDescending) {
+        [self presentAlertTitle:@"已是最新版本"
+            message:[NSString stringWithFormat:@"当前 v%@ 就是 GitHub 上的最新版本。",FM_MENU_VERSION]];
+        return;
+    }
+    if(![self isSettingsRootVisible]) return;
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"发现新版本"
+        message:[NSString stringWithFormat:@"最新 %@，当前 v%@。\n下载新 dylib 后到 LiveContainer 的 Tweaks 页替换导入。",tag,FM_MENU_VERSION]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"去下载" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) {
+        NSURL *page=[NSURL URLWithString:FMUpdateReleasesPage];
+        UIApplication *app=UIApplication.sharedApplication;
+        if(page && app) [app openURL:page options:@{} completionHandler:nil];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"以后再说" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)backupConfigToiCloud {
@@ -289,6 +372,13 @@
         badgeColor:UIColor.systemGrayColor
         action:NULL];
     [versionRow.heightAnchor constraintEqualToConstant:60].active=YES;
+    // v1.3.18.37: 手动检查更新入口，紧跟版本行（都是"关于"语义）。
+    UIControl *updateRow=[self navigationRow:@"检查更新"
+        subtitle:@"检查 GitHub 上的新版本"
+        symbol:@"arrow.triangle.2.circlepath"
+        badgeColor:UIColor.systemGreenColor
+        action:@selector(checkForUpdate)];
+    [updateRow.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *backupRow=[self navigationRow:@"备份配置"
         subtitle:@"导出并覆盖保存到 iCloud 云盘 (JSON)"
         symbol:@"icloud.and.arrow.up.fill"
@@ -303,6 +393,7 @@
     [restoreRow.heightAnchor constraintEqualToConstant:60].active=YES;
     NSMutableArray<UIView *> *configRows=[NSMutableArray array];
     if(versionRow) [configRows addObject:versionRow];
+    if(updateRow) [configRows addObject:updateRow];
     if(backupRow) [configRows addObject:backupRow];
     if(restoreRow) [configRows addObject:restoreRow];
     UIView *configCard=FMCreateGroupedCard(configRows,58);
