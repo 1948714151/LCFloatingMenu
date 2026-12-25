@@ -872,6 +872,12 @@
                     [self refreshUI];
                 }];
         } else if(!cancelled) [self refreshUI];
+        // v1.3.25: 拖拽落定后下一帧刷新应用排序页轮盘预览（避开列表行重建途中）。
+        if(!cancelled && _sortWheelPreviewActive) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if(self->_sortWheelPreviewActive) [self refreshSortWheelPreview];
+            });
+        }
     }
 }
 

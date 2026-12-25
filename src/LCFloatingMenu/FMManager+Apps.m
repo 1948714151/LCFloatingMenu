@@ -708,6 +708,7 @@
     [pins removeObject:key];
     SetPref(@"favoritePaths",pins);
     [self refreshUI];
+    if(_sortWheelPreviewActive) [self refreshSortWheelPreview];
 }
 // v1.3.2: promoteApp: 已删——全库零调用（排序已由 sortDrag 拖拽排序接管）。
 - (void)invalidatePendingLaunch {
@@ -739,6 +740,7 @@
     }
     [self placeToggledAppAtFavoredBoundary:app];
     if(self.isOpen && self.panel) [self requestAppsRefresh];
+    if(_sortWheelPreviewActive) [self refreshSortWheelPreview];
 }
 // ---- v1.3.18.30: 收藏置顶（勾选连成一片排最前）----
 // 收藏/取消后把被点的应用挪到「除它以外最后一个收藏」的后面（没有其他收藏就放

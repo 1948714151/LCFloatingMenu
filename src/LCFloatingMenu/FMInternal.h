@@ -275,6 +275,8 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
     // a preview a newer touch has just brought back.
     NSInteger _wheelPreviewTouches;
     NSUInteger _wheelPreviewGeneration;
+    // v1.3.25: 应用排序页的常驻轮盘预览开关状态（离开页面收起）。
+    BOOL _sortWheelPreviewActive;
     NSTimeInterval _suppressToggleAt;
     BOOL _isPanning;
     NSDictionary *_panPreferences;
@@ -349,6 +351,10 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
 - (void)restoreDropletToOriginalAnimated:(BOOL)animated;
 - (void)pan:(UIPanGestureRecognizer *)g;
 - (NSArray *)wheelItems;
+- (void)showSortWheelPreview;
+- (void)refreshSortWheelPreview;
+- (void)hideSortWheelPreview;
+- (void)sortPreviewSwitchChanged:(UISwitch *)sw;
 - (void)activateWheelTask:(NSDictionary *)task;
 - (void)goHomeSwipe;
 - (void)announceDrawerState;

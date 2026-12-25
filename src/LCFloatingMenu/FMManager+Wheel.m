@@ -460,6 +460,41 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     if(wheel.isActive && wheel.previewMode) [wheel cancel];
 }
 
+// ---- v1.3.25: 应用排序页常驻真轮盘预览（方式一：浮在屏幕右侧，进页显示、离开收起）。
+- (void)showSortWheelPreview {
+    _sortWheelPreviewActive=NO;
+    if(!BoolPref(@"wheelSortPreviewEnabled",YES) || _wheelActive) return;
+    UIWindow *host=self.settingsWindow?:self.settingsScreen.window;
+    if(!host || host.bounds.size.width<=0) return;
+    LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
+    if(wheel.isActive && !wheel.previewMode) return;
+    NSArray *items=[self wheelItems];
+    if(items.count==0) return;
+    wheel.previewMode=YES;
+    [self applyWheelSettingsTo:wheel];
+    // beginInView 自带 teardown，重复刷新即原地重建（previewMode 无弹入动画不闪）。
+    [wheel beginInView:host
+                center:[self wheelPreviewCenterInHost:host]
+                 items:items];
+    _sortWheelPreviewActive=YES;
+}
+- (void)refreshSortWheelPreview {
+    if(!_sortWheelPreviewActive) return;
+    [self showSortWheelPreview];
+}
+- (void)hideSortWheelPreview {
+    BOOL was=_sortWheelPreviewActive;
+    _sortWheelPreviewActive=NO;
+    if(!was) return;
+    LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
+    if(wheel.isActive && wheel.previewMode) [wheel cancel];
+}
+- (void)sortPreviewSwitchChanged:(UISwitch *)sw {
+    SetPref(@"wheelSortPreviewEnabled",@(sw.isOn));
+    if(sw.isOn) [self showSortWheelPreview];
+    else [self hideSortWheelPreview];
+}
+
 // ---------------------------------------------------------------------------
 // v1.3: the wheel's life cycle, shared by whoever drives it. The bead no
 // longer opens the wheel — the edge handle does (FMManager+EdgeHandle.m) —

@@ -46,4 +46,15 @@
         [scroll setContentOffset:CGPointMake(0,MIN(offset,maxY)) animated:NO];
     });
 }
+// v1.3.25: 进入/离开应用排序页时显示/收起真轮盘预览。
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if([self.sectionKey isEqualToString:@"apps"])
+        [[FMManager shared] showSortWheelPreview];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if([self.sectionKey isEqualToString:@"apps"])
+        [[FMManager shared] hideSortWheelPreview];
+}
 @end

@@ -777,6 +777,29 @@
     SetPref(@"glassTint",@(0));SetPref(@"clearGlass",@NO);
 }
 - (void)managePage:(UIStackView*)stack {
+    // v1.3.25: 页首「轮盘预览」开关（默认开），实时浮出真轮盘预览，离开本页自动收起。
+    [self section:@"实时预览" sub:@"在屏幕右侧浮出当前轮盘排布，勾选收藏或拖拽后自动刷新" in:stack];
+    UIView *previewRow=[UIView new];
+    previewRow.backgroundColor=FMThemeColor(FMColorSurface);
+    previewRow.layer.cornerRadius=17;
+    previewRow.layer.masksToBounds=YES;
+    UILabel *pl=[self label:@"轮盘预览" size:15 weight:UIFontWeightMedium];
+    pl.translatesAutoresizingMaskIntoConstraints=NO;
+    [previewRow addSubview:pl];
+    UISwitch *psw=[UISwitch new];
+    psw.on=BoolPref(@"wheelSortPreviewEnabled",YES);
+    psw.onTintColor=FMSwitchGreen();
+    psw.translatesAutoresizingMaskIntoConstraints=NO;
+    [psw addTarget:self action:@selector(sortPreviewSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+    [previewRow addSubview:psw];
+    [NSLayoutConstraint activateConstraints:@[
+        [pl.leadingAnchor constraintEqualToAnchor:previewRow.leadingAnchor constant:16],
+        [pl.centerYAnchor constraintEqualToAnchor:previewRow.centerYAnchor],
+        [psw.trailingAnchor constraintEqualToAnchor:previewRow.trailingAnchor constant:-16],
+        [psw.centerYAnchor constraintEqualToAnchor:previewRow.centerYAnchor],
+        [previewRow.heightAnchor constraintEqualToConstant:52]
+    ]];
+    [stack addArrangedSubview:previewRow];
     // v1.3.18.28: 说明去掉「右侧开关控制离开 LC 自动画中画」——那个开关是上游遗留，
     // 本插件从未实现过，纯误导。顺带整行轻触就能收藏（原来是只有左侧圆圈可点）。
     [self section:@"应用列表" sub:@"轻触整行收藏/取消（勾选自动排最前） · 长按整行排序" in:stack];
