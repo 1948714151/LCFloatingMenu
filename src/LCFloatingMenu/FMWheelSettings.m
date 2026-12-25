@@ -69,9 +69,6 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     ]];
     self.stack=stack;
     FMManager *manager=[FMManager shared];
-    // v1.3.18.12: 页顶说明——轮盘设置的滑杆横竖屏各存一套（FMHandleKey 竖屏
-    // 原名/横屏 land. 前缀），避免用户竖屏调完参数以为横屏也生效。
-    [manager note:@"下面的滑杆横竖屏各存一套：竖屏调的只管竖屏，横屏调的只管横屏。要调横屏参数，把手机横过来再进本页调。" in:stack];
     [manager section:@"预览" sub:@"展开分组拖动里面的滑杆，屏幕上的真轮盘实时跟着变；松手后约一秒半自动收起。" in:stack];
     for(NSInteger group=0;group<FMWheelGroupCount;group++) [self addGroup:(FMWheelGroup)group];
     [self applyVisibilityAnimated:NO];
@@ -146,7 +143,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     [self add:[self handleRow:manager title:@"透明度" key:alphaKey min:0.20 max:1.00 def:alphaDef tag:57
                         format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"%.0f%%",v*100];}]
         to:rows group:FMWheelGroupHandle];
-    [manager note:@"这三根滑杆横屏、竖屏各记一套：进设置时手机竖着调的就是竖屏的值，横着调的就是横屏的值。横屏第一次调之前先沿用竖屏的现值，动过之后两套彻底分开。" in:rows];
+    [manager note:@"滑杆横竖屏各存一套，横着进本页调的就是横屏的值。" in:rows];
 }
 
 // 预览刷新：按三个滑杆的当前显示值（拖动中未写入的值也生效）重建把手。
@@ -203,9 +200,10 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
                        format:^NSString *(CGFloat v){return [manager wheelBulgeText:v];}
                           hint:@"按住拖动，弧中间实时鼓起压平；到伸展距离就是半圆（最胖）"]
         to:rows group:FMWheelGroupShape];
-    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:0 max:64 def:0 tag:FMWheelSliderTagIconSize
+    // v1.3.18.39: 砍掉"跟随转盘"段，只留固定点数 16~48（旧值 0 归到 28）。
+    [self add:[self wheelRow:manager title:@"图标大小" key:FMHandleKey(win,@"wheelIconSize") min:16 max:48 def:28 tag:FMWheelSliderTagIconSize
                        format:^NSString *(CGFloat v){return [manager wheelIconSizeText:v];}
-                          hint:@"最左边是跟随转盘；往右是固定点数，圆弧不变、只有图标变。放不下时自动停在最大值"]
+                          hint:@"拖动调图标固定大小；圆弧不变、只有图标变。放不下时自动停在最大值"]
         to:rows group:FMWheelGroupShape];
     [self add:[self wheelRow:manager title:@"黄弧距离" key:FMHandleKey(win,@"wheelArcGap") min:30 max:200 def:FMHandleFloat(win,@"wheelArcGap",48) tag:FMWheelSliderTagArcGap
                        format:^NSString *(CGFloat v){return [NSString stringWithFormat:@"离圈 %.0f 点",v];}
@@ -222,7 +220,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     // 固定右缘；长按热区进设置（把手的长按没了，这是唯一的设置入口之一）。
     [self add:[self switchRow:manager title:@"全屏侧边呼出（隐身把手）" key:@"edgeZoneEnabled" def:NO tag:69]
         to:rows group:FMWheelGroupBehavior];
-    [manager note:@"开启后把手整个隐身：右边缘（避开状态栏和 home 条）按住往里拉出转盘，长按热区进设置；热区宽度跟随「把手样式」里的凸出宽度滑杆。仅呼出方式选了侧滑轮盘时生效；横屏自动隐藏照旧。" in:rows];
+    [manager note:@"开启后把手隐身：右缘按住往里拉出转盘，长按进设置；热区宽度跟随「把手样式」的凸出宽度滑杆。" in:rows];
     // v1.3.12: 内圈 3-9（默认 5——图标更大更精致；旧值 4/8 夹进新范围，
     // 老配置不用改）。0 = 自动在左端（外圈疏密度跟内圈走）。
     [self add:[self valueRow:manager title:@"轮盘应用数" key:FMHandleKey(win,@"wheelItemCount") min:3 max:9 def:FMHandleFloat(win,@"wheelItemCount",5) tag:FMWheelSliderTagItemCount
@@ -233,7 +231,7 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     if(FMHandleBool(win,@"wheelOuterEnabled",YES)) {
         // v1.3.12: 数量改为「自动 + 滑杆」——最左（0）= 自动：外圈铺到和内圈
         // 一样的疏密度（内圈×1.6：5→8、6→10、9→14），扇形节奏均衡；往右是
-        // 固定数量。和「图标大小：最左边是跟随转盘」同一语言。
+        // 固定数量。和「图标大小：拖动调固定大小」同一语言。
         [self add:[self outerCountRow:manager]
             to:rows group:FMWheelGroupBehavior];
     }

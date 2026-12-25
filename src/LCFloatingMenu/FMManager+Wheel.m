@@ -315,11 +315,8 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
              @"span":@(2*radius*sin(1.33)),
              @"bulge":@(radius*(1-cos(1.33)))};
 }
-// Left stop = follow the ring; anything else is a fixed size in points. The
-// wheel cuts a size the arc cannot hold, so the label says when that happened.
-// (The row itself now lives in FMWheelSettings.m — see the note above.)
+// v1.3.18.39: 固定点数 16~48（跟随转盘段已砍）。
 - (NSString *)wheelIconSizeText:(CGFloat)value {
-    if(value<=0) return @"跟随转盘";
     LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
     if(wheel.isActive && wheel.previewMode && wheel.iconSizeCapped)
         return [NSString stringWithFormat:@"%.0f 点（已到上限）",value];
@@ -373,7 +370,10 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
 // The wheel settings beginInView does not take as parameters.
 - (void)applyWheelSettingsTo:(LCOrbitWheel *)wheel {
     wheel.homeGap=Clamp(FMHandleFloat(self.window,@"wheelArcGap",48),30,200);
-    wheel.iconSizeOverride=Clamp(FMHandleFloat(self.window,@"wheelIconSize",0),0,64);
+    // v1.3.18.39: 图标大小改为固定点数 16~48（旧"跟随转盘"值 0 归到默认 28）。
+    CGFloat iconSize=FMHandleFloat(self.window,@"wheelIconSize",28);
+    if(iconSize<=0) iconSize=28;
+    wheel.iconSizeOverride=Clamp(iconSize,16,48);
     // v1.3.13: 背景效果——压暗/清透玻璃（两个独立开关，可叠加，都默认关）。
     // v1.3.14: 玻璃改真·清透（纯 alpha 白纱，不模糊），浓度各一根滑杆。
     wheel.dimBackground=FMHandleBool(self.window,@"wheelDimBackground",NO);

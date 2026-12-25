@@ -202,7 +202,6 @@
             // 死页里，用户从来没见过它。v1.3.18.31: 「最小化省电保护」删除——
             // 它钩的方法只存在于 LC 修改版，官方版上开关是纯摆设。
             [self settingSwitch:s title:@"回前台不打断音乐" key:@"audioGuardEnabled" defaultValue:YES tag:41];
-            [self note:@"「后台保活」主动放假音频让系统不冻结任务；「回前台不打断音乐」是给它收尾：回前台停掉假音频时不碰其他正在播的音乐。" in:s];
         }
         [self section:@"屏幕与旋转" sub:@"开启后跟随设备自由进入横屏自适应，播放视频时可保持屏幕常亮防息屏。" in:s];
         UIView *sw1=[self switchRowWithTitle:@"横屏自适应" key:@"unlockOrientation" defaultValue:YES tag:22];
@@ -210,7 +209,7 @@
         UIView *sw3=[self switchRowWithTitle:@"保持屏幕常亮" key:@"keepScreenAwake" defaultValue:NO tag:23];
         UIView *rotCard=FMCreateGroupedCard(@[sw1,sw2,sw3],16);
         if(rotCard) [s addArrangedSubview:rotCard];
-        [self note:@"「横屏自适应」是总开关：关掉就锁死竖屏。「锁定禁右横屏」禁的是灵动岛朝右的那个横屏（充电口在左、灵动岛在屏幕右侧），LiveContainer 这个方向有 BUG，默认锁定后仅保留竖屏与灵动岛朝左的横屏，按需启用。" in:s];
+        [self note:@"「横屏自适应」关掉就锁死竖屏。「锁定禁右横屏」是锁掉 LC 有 BUG 的右横屏（灵动岛朝右），默认锁定。" in:s];
         [self spacer:s size:14];
         [self section:@"悬浮控件" sub:nil in:s];
         UIView *hideLand=[self switchRowWithTitle:@"横屏时自动隐藏" key:@"hideOrbLandscape" defaultValue:YES tag:36];
@@ -221,7 +220,7 @@
         NSMutableArray *hideRows=[NSMutableArray arrayWithObject:hideLand];
         UIView *hideCard=FMCreateGroupedCard(hideRows,16);
         if(hideCard) [s addArrangedSubview:hideCard];
-        [self note:@"横屏时隐藏悬浮控件（微珠/侧滑轮盘的把手）。隐藏后想呼出：转回竖屏即可恢复，或用 LC 底栏的微珠。「隐藏微珠」开关已由侧滑轮盘的「停手自动淡化」取代。" in:s];
+        [self note:@"横屏时隐藏悬浮控件，转回竖屏恢复。" in:s];
         [self spacer:s size:10];
         [self settingHapticSlider:s];
         [self spacer:s size:14];
@@ -329,7 +328,7 @@
     [self switchGestureRow:s];
     NSInteger gesture=[self switchGestureIndex];
     if(gesture==0) {
-        [self note:@"多任务开着时微珠不出现，用 LC 自带的后台切换；多任务关着时微珠照常当启动器用。本模式没有子设置。注意：这不是「关闭模块」——横屏、保活、音乐保护等功能照常，长按微珠仍可进设置。" in:s];
+        [self note:@"多任务开着时微珠不出现，用 LC 自带后台切换；关着时微珠照常当启动器。长按微珠仍可进设置。" in:s];
         return;
     }
     if(gesture==1) {

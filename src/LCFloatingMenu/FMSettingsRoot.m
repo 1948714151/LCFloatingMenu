@@ -4,9 +4,9 @@
 // v1.3.18.37: 自更新检查。只在用户点"检查更新"时发一次请求，不轮询、不写盘。
 // 版本信息和下载页都指向 GitHub Releases（tag 与 FM_MENU_VERSION 同名，如 1.3.18.37）。
 static NSString * const FMUpdateLatestAPI=
-    @"https://api.github.com/repos/WWJ345-AI/LCFloatingMenu/releases/latest";
+    @"https://api.github.com/repos/1948714151/LCFloatingMenu/releases/latest";
 static NSString * const FMUpdateReleasesPage=
-    @"https://github.com/WWJ345-AI/LCFloatingMenu/releases/latest";
+    @"https://github.com/1948714151/LCFloatingMenu/releases/latest";
 
 // 点分版本号逐段比较（"1.3.18.36" 这类格式）：只认整数段，段数不同按 0 补齐。
 static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {

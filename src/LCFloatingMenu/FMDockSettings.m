@@ -232,7 +232,7 @@
     FMDockGroup group=FMDockGroupPosition;
     [self addSlider:FMDockOption(@"orbSnapDuration",nil) to:rows group:group when:FMDockWhenAlways];
     [self addSlider:FMDockOption(@"orbSnapDamping",nil) to:rows group:group when:FMDockWhenAlways];
-    [self addNote:@"微珠的位置不在这里调：在屏幕上直接把它拖到想放的地方，松手会吸到最近的一边。上面两项管松手吸边时的快慢和回弹。" to:rows group:group];
+    [self addNote:@"位置在屏幕上直接拖，松手吸到最近一边；上面两项管吸边的快慢和回弹。" to:rows group:group];
 }
 - (UIView *)handleCombinedRow {
     // v1.3.2: 「拉动水滴」选项已删（死旗标链，选了等于没选）——胶囊/水滴二选一。
@@ -274,7 +274,7 @@
     [self add:[self switchRow:@"停手后自动淡化" key:@"idleFade" defaultValue:YES] to:rows group:group when:FMDockWhenAlways];
     [self addSlider:FMDockOption(@"fadeDelay",nil) to:rows group:group when:FMDockWhenFade];
     [self addSlider:FMDockOption(@"fadedOpacity",nil) to:rows group:group when:FMDockWhenFade];
-    [self addNote:@"停手一阵后，收起的微珠会慢慢淡到很淡，不挡视线；手一碰就亮回来。" to:rows group:group];
+    [self addNote:@"停手一阵微珠自动变淡，一碰就亮回来。" to:rows group:group];
 }
 - (void)addTrayRows:(UIStackView *)rows {
     FMDockGroup group=FMDockGroupTray;
@@ -298,7 +298,7 @@
                to:rows group:group when:FMDockWhenAlways];
     }
     [self addSlider:FMDockOption(@"glassTint",nil) to:rows group:group when:FMDockWhenAlways];
-    [self addNote:@"「上方常规圆角」开着时菜单上方是普通圆角、只有下方顺着屏幕边缘扫出去；关掉则上下都是对称的贴合弧。「上方留白」默认是 0，也就是只让开头部本身；想松一点往右调，嫌这点也多就往左调成负数，整块内容会往上提，一直提到贴着顶边。「预览底色跟随深浅」让上面那张预览卡在夜间换成深色底，看玻璃更接近真机；关掉就一直是浅色。\n展开后，长按某个 App 再上下滑，一块玻璃镜片会跟着手指走，松手切换，拖出菜单外松手则取消。App 很多时，把手指推到列表上下边缘，列表会自己滚动。" to:rows group:group];
+    [self addNote:@"凹角控制水滴与屏幕贴合的弧度；「上方留白」调成负数会让内容上提贴顶。展开后长按 App 上下滑切换，拖出菜单松手取消。" to:rows group:group];
 }
 - (void)addResetCard {
     UIControl *button=[UIControl new];
