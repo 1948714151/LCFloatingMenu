@@ -499,49 +499,111 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     CGFloat top=host.safeAreaInsets.top, bottom=host.safeAreaInsets.bottom;
     CGFloat height=host.bounds.size.height-top-bottom;
     if(height<120) return;
+    // v1.3.25: 热区从 overlay 窗口（固定 Normal+75）挪进自己的独立窄条窗口——
+    // 进 App 后前台 App 窗口层级压过 overlay，触摸根本到不了热区（「App 内热区
+    // 失效」），和 v1.3.24 轮盘被挡是同一个根因。窄条窗口只盖右缘条带，条带外
+    // 触摸照常落到下层；层级动态压过前台窗口（refreshEdgeZoneWindowLevel）。
+    // 窗口和手势视图建一次常驻复用（drawEdgeHandle 高频进出只是改 frame/层级，
+    // 不反复建窗）；scene 换掉时才销毁重建。
     CGRect frame=CGRectMake(host.bounds.size.width-reach, top, reach, height);
-    if(_edgeZoneView) {
-        // v1.3.23: 幂等时也要把热区提到 overlay 最顶层——否则后续加入的普通
-        // UIView 会把热区压住（日志里 ov-hit 命中 UIView 但手势完全不触发）。
-        [_edgeZoneView.superview bringSubviewToFront:_edgeZoneView];
-        // 幂等：热区已在且框架没变（纯重绘）就只挪位置不重建。
-        if(CGRectEqualToRect(_edgeZoneView.frame,frame)) return;
-        [_edgeZoneView setFrame:frame];
-        return;
+    UIWindowScene *scene=host.window.windowScene?:self.window.windowScene;
+    if(!scene) return;
+    if(_fmEdgeZoneWindow && _fmEdgeZoneWindow.windowScene!=scene) {
+        _fmEdgeZoneWindow.hidden=YES;
+        _fmEdgeZoneWindow=nil;
+        _edgeZoneView=nil;
     }
-    UIView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:frame];
-    zone.backgroundColor=UIColor.clearColor;
-    zone.accessibilityLabel=@"侧滑轮盘热区";
-    zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
-    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
-                                                                        action:@selector(edgeZonePan:)];
-    pan.delaysTouchesBegan=NO;
-    pan.delaysTouchesEnded=NO;
-    pan.cancelsTouchesInView=YES;
-    [zone addGestureRecognizer:pan];
-    // v1.3.19: 轻点热区 = 弹后台切换菜单（与原把手「轻点进后台」一致）。
-    // v1.3.22: 轻点必须等 pan 失败才触发，根除短拉/斜拉松手弹菜单顶掉轮盘。
-    UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                        action:@selector(edgeHandleTapped:)];
-    tap.cancelsTouchesInView=NO;
-    [tap requireGestureRecognizerToFail:pan];
-    [zone addGestureRecognizer:tap];
-    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
-                                                                                      action:@selector(edgeZoneHold:)];
-    hold.minimumPressDuration=FMHoldOpenSeconds();
-    hold.allowableMovement=12;
-    hold.cancelsTouchesInView=NO;
-    [zone addGestureRecognizer:hold];
-    [host addSubview:zone];
-    _edgeZoneView=zone;
+    if(!_fmEdgeZoneWindow) {
+        UIWindow *w=[[UIWindow alloc] initWithWindowScene:scene];
+        w.backgroundColor=UIColor.clearColor;
+        w.opaque=NO;
+        UIViewController *vc=[UIViewController new];
+        vc.view.backgroundColor=UIColor.clearColor;
+        w.rootViewController=vc;
+        FMEdgeZoneTouchView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:CGRectMake(0,0,frame.size.width,frame.size.height)];
+        zone.backgroundColor=UIColor.clearColor;
+        zone.accessibilityLabel=@"侧滑轮盘热区";
+        zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
+        UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                                            action:@selector(edgeZonePan:)];
+        pan.delaysTouchesBegan=NO;
+        pan.delaysTouchesEnded=NO;
+        pan.cancelsTouchesInView=YES;
+        [zone addGestureRecognizer:pan];
+        // v1.3.19: 轻点热区 = 弹后台切换菜单（与原把手「轻点进后台」一致）。
+        // v1.3.22: 轻点必须等 pan 失败才触发，根除短拉/斜拉松手弹菜单顶掉轮盘。
+        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                            action:@selector(edgeHandleTapped:)];
+        tap.cancelsTouchesInView=NO;
+        [tap requireGestureRecognizerToFail:pan];
+        [zone addGestureRecognizer:tap];
+        UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                                          action:@selector(edgeZoneHold:)];
+        hold.minimumPressDuration=FMHoldOpenSeconds();
+        hold.allowableMovement=12;
+        hold.cancelsTouchesInView=NO;
+        [zone addGestureRecognizer:hold];
+        [vc.view addSubview:zone];
+        _edgeZoneView=zone;
+        _fmEdgeZoneWindow=w;
+        // App/系统窗口新建或重现（UIWindowDidBecomeVisible）就重算层级——用户
+        // 打开 App 后前台窗口压过热区是本 bug 的根源，等下一次 draw 不一定赶得上。
+        // selector 版观察者（iOS 9+ 随实例释放自动注销，不泄漏）；注册一次后
+        // 窗口销毁重建也不用反复挂。
+        [NSNotificationCenter.defaultCenter addObserver:self
+                                               selector:@selector(edgeZoneWindowVisibilityChanged:)
+                                                   name:UIWindowDidBecomeVisibleNotification
+                                                 object:nil];
+    }
+    _fmEdgeZoneWindow.frame=frame;
+    _edgeZoneView.frame=_fmEdgeZoneWindow.bounds;
+    _fmEdgeZoneWindow.hidden=NO;   // 不 makeKeyAndVisible：不抢 key，可见即可收触摸
+    [self refreshEdgeZoneWindowLevel];
     FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-ready frame=%.0f,%.0f,%.0fx%.0f",
         frame.origin.x,frame.origin.y,frame.size.width,frame.size.height]);
 }
 
 - (void)teardownEdgeZone {
-    if(!_edgeZoneView) return;
-    [_edgeZoneView removeFromSuperview];
-    _edgeZoneView=nil;
+    // v1.3.25: 热区在独立窗口里，撤=隐藏（窗口、内容视图和手势都保留复用，
+    // draw 高频进出不重建窗口，_edgeZoneView 指针也不清——下次 build 直接复用）；
+    // scene 换掉时由 buildEdgeZone 连指针一起销毁重建。
+    if(_fmEdgeZoneWindow) _fmEdgeZoneWindow.hidden=YES;
+}
+
+// v1.3.25: 热区窗口的动态层级，算法与轮盘置顶窗口一致：压过当前最高的前台
+// 普通窗口（baseline Normal+85），低于系统 Alert；设置窗开着时压到设置窗之下，
+// 轮盘窗口可见时压到轮盘之下（轮盘画面要盖住热区条带）。层级只在变化时写
+// 和记日志，避免 App 窗口反复闪现时刷屏。
+- (void)refreshEdgeZoneWindowLevel {
+    UIWindow *zoneWindow=_fmEdgeZoneWindow;
+    if(!zoneWindow || zoneWindow.hidden) return;
+    UIWindowScene *scene=zoneWindow.windowScene;
+    if(!scene) return;
+    CGFloat maxOther=UIWindowLevelNormal;
+    NSMutableArray<NSString *> *tops=[NSMutableArray array];
+    for(UIWindow *other in scene.windows) {
+        if(!other || other==zoneWindow || other==_fmTopWheelWindow || other.hidden || other.alpha<.01) continue;
+        if(other.windowLevel>UIWindowLevelNormal)
+            [tops addObject:[NSString stringWithFormat:@"%@:%.0f",NSStringFromClass(other.class),other.windowLevel]];
+        if(other.windowLevel<UIWindowLevelNormal+90)
+            maxOther=MAX(maxOther,other.windowLevel);
+    }
+    CGFloat level=MAX(UIWindowLevelNormal+85,maxOther+1);
+    level=MIN(level,UIWindowLevelAlert-1);
+    if(self.settingsWindow && !self.settingsWindow.hidden)
+        level=MIN(level,UIWindowLevelNormal+84);
+    if(_fmTopWheelWindow && !_fmTopWheelWindow.hidden)
+        level=MIN(level,MAX(UIWindowLevelNormal,_fmTopWheelWindow.windowLevel-1));
+    if(zoneWindow.windowLevel==level) return;
+    zoneWindow.windowLevel=level;
+    FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-top level=%.0f others=[%@]",
+        level,[tops componentsJoinedByString:@","]]);
+}
+
+// v1.3.25: UIWindowDidBecomeVisibleNotification 回调——任何窗口可见（App 打开、
+// 设置页弹出等）都重算热区层级。窗口隐藏或已销毁时 refresh 内部直接返回。
+- (void)edgeZoneWindowVisibilityChanged:(NSNotification *)note {
+    [self refreshEdgeZoneWindowLevel];
 }
 
 - (void)edgeZonePan:(UIPanGestureRecognizer *)g {
