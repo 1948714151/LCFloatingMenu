@@ -1476,7 +1476,7 @@ UIImage *FMGuestIconSized(NSDictionary *app, CGFloat pixels) {
 @implementation FMEdgeHandleHitView
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
     // v1.3.18.2: 与可视层同源（FMHandleFloat）——横屏用横屏那套规格。
-    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34),
                                           Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                           FMOrbStyleValue(@"orbSoftness"),
                                           FMOrbHandleIsCapsule(),

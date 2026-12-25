@@ -52,7 +52,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 - (void)edgeHandleBuildVisualInView:(UIView *)hit left:(BOOL)left {
     // 把手自己的规格：凸出宽度/长度可调（v1.3.18.2 起横竖屏各一套）；
     // 软硬/圆角跟微珠设置。
-    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+    FMHandleMetrics m=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34),
                                          Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                          FMOrbStyleValue(@"orbSoftness"),
                                          FMOrbHandleIsCapsule(),
@@ -139,7 +139,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 - (void)buildEdgeHandlePreviewInView:(UIView *)host reach:(CGFloat)reach length:(CGFloat)length alpha:(CGFloat)alpha {
     if(!host) return;
     for(UIView *sub in [host.subviews copy]) [sub removeFromSuperview];
-    FMHandleMetrics m=FMHandleMetricsFor(Clamp(reach,14,34),
+    FMHandleMetrics m=FMHandleMetricsFor(Clamp(reach,12,34),
                                          Clamp(length,40,120),
                                          FMOrbStyleValue(@"orbSoftness"),
                                          FMOrbHandleIsCapsule(),
@@ -221,6 +221,15 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         self.isOpen=NO;
         [self removePanel];
     }
+    // v1.3.18.38: 全屏侧边呼出开着 → 把手整个隐身，右缘隐形热区接管呼出
+    //（宽=凸出宽度滑杆值，高避开上下安全区，固定右缘）。拉盘进行中不拆。
+    if([self edgeZoneEnabled]) {
+        if(_wheelActive || _edgeHandleIntent!=0) return;
+        [self teardownEdgeHandle];
+        [self buildEdgeZone];
+        return;
+    }
+    [self teardownEdgeZone];
     // v1.3.18.27: 幂等守卫从「只看尺寸」改成「尺寸 + 主题签名」。把手的描边、
     // 胶囊渐变、投影、玻璃都是建造时按当时的日/夜和主题色画死的，切换日间/夜间
     // 模式（含跟随系统自动切换）只触发 draw 不拆旧，撞在旧守卫上就永远是老颜色。
@@ -239,7 +248,7 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     // （凸出宽度/长度滑杆的值）实时判定，不再整块 60×120 全响应。
     // 高度保护：水滴形态极限参数下可视高度可能超过 120，热区框架跟着撑大，
     // 保证可视部分永远在命中范围内（宽度 60 恒够：reach 上限 34 + 余量）。
-    FMHandleMetrics hm=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),14,34),
+    FMHandleMetrics hm=FMHandleMetricsFor(Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34),
                                           Clamp(FMHandleFloat(self.window,@"edgeHandleLength",56),40,120),
                                           FMOrbStyleValue(@"orbSoftness"),
                                           FMOrbHandleIsCapsule(),
@@ -280,6 +289,9 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 }
 
 - (void)teardownEdgeHandle {
+    // v1.3.18.38: 热区和把手二选一，撤把手时连热区一起撤（横屏 parked、
+    // 切换呼出方式、关模块时两个入口都必须清干净）。
+    [self teardownEdgeZone];
     [_edgeHandleHandle removeFromSuperview];
     _edgeHandleHandle=nil;
     _edgeHandleBuiltSize=CGSizeZero;
@@ -449,6 +461,118 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                         options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionAllowUserInteraction
                      animations:^{ handle.alpha=1; }
                      completion:nil];
+}
+
+// ---------------------------------------------------------------------------
+// v1.3.18.38: 全屏侧边呼出——「全屏侧边呼出」开关开着（且呼出方式=侧滑轮盘）
+// 时，把手整个隐身，右缘出现一条隐形热区：宽 = 凸出宽度滑杆值（同一根设置，
+// 不新增设置项），高 = 避开顶部状态栏和底部 home 条（安全区自动适配），
+// 固定右缘不做左右跟随。手势与把手同款：按住往里拉出转盘（沿弧滑选、松手
+// 打开、推过黄弧回桌面，「向内拉直接回桌面」开关同样生效）、长按进设置；
+// 轻点不做（防误触）。热区是普通透明视图（不用 FMEdgeHandleHitView——它的
+// pointInside 按胶囊形状收窄，会破坏整条热区）。横屏 parked 时随把手一起撤。
+// ---------------------------------------------------------------------------
+
+- (BOOL)edgeZoneEnabled {
+    return BoolPref(@"edgeZoneEnabled",NO) && [self switchGestureIndex]==2;
+}
+
+- (void)buildEdgeZone {
+    UIView *host=self.overlayView;
+    if(!host || !self.window) return;
+    CGFloat reach=Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34);
+    CGFloat top=host.safeAreaInsets.top, bottom=host.safeAreaInsets.bottom;
+    CGFloat height=host.bounds.size.height-top-bottom;
+    if(height<120) return;
+    CGRect frame=CGRectMake(host.bounds.size.width-reach, top, reach, height);
+    if(_edgeZoneView) {
+        // 幂等：热区已在且框架没变（纯重绘）就只挪位置不重建。
+        if(CGRectEqualToRect(_edgeZoneView.frame,frame)) return;
+        [_edgeZoneView setFrame:frame];
+        return;
+    }
+    UIView *zone=[[UIView alloc] initWithFrame:frame];
+    zone.backgroundColor=UIColor.clearColor;
+    zone.accessibilityLabel=@"侧滑轮盘热区";
+    zone.accessibilityHint=@"按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
+    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                                        action:@selector(edgeZonePan:)];
+    pan.delaysTouchesBegan=NO;
+    pan.delaysTouchesEnded=NO;
+    pan.cancelsTouchesInView=YES;
+    [zone addGestureRecognizer:pan];
+    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                                      action:@selector(edgeZoneHold:)];
+    hold.minimumPressDuration=FMHoldOpenSeconds();
+    hold.allowableMovement=12;
+    hold.cancelsTouchesInView=NO;
+    [zone addGestureRecognizer:hold];
+    [host addSubview:zone];
+    _edgeZoneView=zone;
+    FMLog(@"edge-wheel",@"zone-ready");
+}
+
+- (void)teardownEdgeZone {
+    if(!_edgeZoneView) return;
+    [_edgeZoneView removeFromSuperview];
+    _edgeZoneView=nil;
+}
+
+- (void)edgeZonePan:(UIPanGestureRecognizer *)g {
+    UIView *host=self.overlayView;
+    if(!host || !_edgeZoneView) return;
+    CGPoint t=[g translationInView:host];
+    CGPoint location=[g locationInView:host];
+    switch(g.state) {
+        case UIGestureRecognizerStateBegan:
+            _edgeHandleIntent=0;
+            _edgeHandlePulledInward=0;
+            _edgeZoneStartPoint=location;
+            break;
+        case UIGestureRecognizerStateChanged: {
+            // 右缘往里 = 手指向左滑。
+            CGFloat inward=-t.x;
+            if(_edgeHandleIntent==0 && inward>9) _edgeHandleIntent=1;
+            if(_edgeHandleIntent==1) {
+                if(inward>_edgeHandlePulledInward) _edgeHandlePulledInward=inward;
+                if(!_wheelActive) {
+                    if(!FMHandleBool(self.window,@"wheelDirectHome",NO)) {
+                        // 转盘从手指起始位置长出来；开张那一下轻震一下。
+                        if([self beginWheelAtAnchor:_edgeZoneStartPoint])
+                            FMHaptic(UIImpactFeedbackStyleLight,.35);
+                    }
+                } else {
+                    [self updateWheelPoint:location];
+                }
+            }
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled: {
+            if(_edgeHandleIntent==1) {
+                if(_wheelActive) {
+                    [self endWheelAndActivate];
+                } else if(FMHandleBool(self.window,@"wheelDirectHome",NO) && _edgeHandlePulledInward>=14) {
+                    // 「向内拉直接回桌面」开着：不出转盘，拉够 14 点松手回桌面。
+                    FMLog(@"edge-wheel",@"zone-direct-home");
+                    [self goHomeSwipe];
+                }
+            }
+            _edgeHandleIntent=0;
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+- (void)edgeZoneHold:(UILongPressGestureRecognizer *)g {
+    if(g.state!=UIGestureRecognizerStateBegan) return;
+    // 正在拉转盘的按住不算——那是手势，不是设置入口。
+    if(_edgeHandleIntent!=0 || _wheelActive) return;
+    FMHaptic(UIImpactFeedbackStyleHeavy,.9);
+    FMLog(@"edge-wheel",@"zone-hold-open");
+    [self openSettingsPresented];
 }
 
 @end

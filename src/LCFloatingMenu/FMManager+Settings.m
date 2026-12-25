@@ -1085,6 +1085,8 @@
         case 64:key=@"wheelGlassBackground";break;
         // v1.3.13: 微珠向内快速轻扫 = 打开抽屉（与点按同结果，更快的手势）。
         case 65:key=@"orbSwipeOpensDrawer";break;
+        // v1.3.18.38: 全屏侧边呼出——把手隐身、右缘隐形热区接管（轮盘设置页）。
+        case 69:key=@"edgeZoneEnabled";break;
         case 4:key=AppPref();break;
         default:return;
     }
@@ -1137,6 +1139,11 @@
         FMLog(@"recent-apps-first",sw.isOn?@"on":@"off");
     }
     if(sw.tag==3||sw.tag==7||sw.tag==8) [self draw];
+    // v1.3.18.38: 全屏侧边呼出——拨动后立即重绘悬浮层（把手↔热区现场切换）。
+    if(sw.tag==69) {
+        FMLog(@"edge-zone",sw.isOn?@"on":@"off");
+        [self draw];
+    }
 }
 // The per-app bead opacity slider.
 - (void)sliderChanged:(UISlider*)slider {

@@ -253,6 +253,9 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
     // the wheel out, 2 dragging the handle along the edge. BuiltSize lets draw
     // skip rebuilds; pulledInward serves the direct-home release.
     UIView *_edgeHandleHandle;
+    // v1.3.18.38: 全屏侧边呼出的右缘隐形热区（开关开着时替代把手）。
+    UIView *_edgeZoneView;
+    CGPoint _edgeZoneStartPoint;
     CGSize _edgeHandleBuiltSize;
     // v1.3.18.27: 建造时的主题签名（日/夜 + 主题色 hex）。把手颜色是建造时
     // 一次性画死的，换日/夜模式或换主题色时尺寸没变，旧幂等守卫直接跳过重建，
@@ -467,6 +470,13 @@ UIView *FMFirstSubviewOfClass(UIView *view, Class cls);
 - (void)edgeHandlePan:(UIPanGestureRecognizer *)g;
 - (void)edgeHandleHold:(UILongPressGestureRecognizer *)g;
 - (void)edgeHandleTapped:(UITapGestureRecognizer *)g;
+// v1.3.18.38: 全屏侧边呼出——右缘隐形热区替代把手（开关在轮盘设置页，
+// 仅呼出方式=侧滑轮盘时生效）。宽=凸出宽度滑杆值，高避开上下安全区。
+- (BOOL)edgeZoneEnabled;
+- (void)buildEdgeZone;
+- (void)teardownEdgeZone;
+- (void)edgeZonePan:(UIPanGestureRecognizer *)g;
+- (void)edgeZoneHold:(UILongPressGestureRecognizer *)g;
 // v1.3.1: 停手自动淡化（「隐藏微珠」的替代品）。
 - (void)edgeHandleScheduleFade;
 - (void)edgeHandleCancelFade;
