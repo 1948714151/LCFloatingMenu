@@ -552,7 +552,10 @@
                :(slider.tag==57||slider.tag==60 ? round(slider.value*100)/100
                :(slider.tag==66||slider.tag==67 ? round(slider.value*100)/100
                :(slider.tag==29 ? round(slider.value/5)*5 : round(slider.value)))));
-    slider.value=value;
+    // v1.3.22: 手指按住拖动中绝不回写 slider.value——否则整数刻度与手指位置
+    // 在边界来回拉扯，系统不断触发滑块到顶/到底反馈（连续震动「嘟嘟嘟」）。
+    // 松手（tracking=NO）才归位到刻度值。
+    if(!slider.tracking) slider.value=value;
     UILabel *text=(UILabel *)[slider.superview viewWithTag:1200+slider.tag];
     text.text=[self valueSliderTextForTag:slider.tag value:value];
     // The wheel sliders are continuous: while the thumb is down only the

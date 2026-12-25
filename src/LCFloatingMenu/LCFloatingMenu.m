@@ -160,6 +160,7 @@
     BOOL visible=[LCOrbitMultitask shouldShowFloatingMenu];
     [self.orbitContext.overlays setModule:@"FloatingMenu" visible:visible];
     if(!visible) {
+        FMLog(@"edge-wheel",@"module-hidden-teardown-zone");
         self.isOpen=NO;
         [self removePanel];
         [self.orb removeFromSuperview];self.orb=nil;
@@ -183,6 +184,8 @@
     BOOL parked=(!handleMode && BoolPref(@"orbHidden",NO)) ||
         (landscape && BoolPref(@"hideOrbLandscape",YES));
     if(parked) {
+        FMLog(@"edge-wheel",[NSString stringWithFormat:@"parked-teardown-zone land=%d hideLand=%d",
+            landscape,BoolPref(@"hideOrbLandscape",YES)]);
         self.isOpen=NO;
         [self removePanel];
         [self.orb removeFromSuperview];self.orb=nil;
@@ -193,6 +196,7 @@
         [self drawEdgeHandle];
         return;
     }
+    FMLog(@"edge-wheel",@"not-handleMode-teardown-zone");
     [self teardownEdgeHandle];
     if(self.isOpen && [self.page isEqualToString:@"apps"] && [self usesAdaptiveDrawer]) {
         [self presentAdaptiveDrawer];

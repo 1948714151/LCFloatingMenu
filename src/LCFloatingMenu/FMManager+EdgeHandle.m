@@ -274,6 +274,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     // 多任务开着时 toggleMenu 走自适应切换器（任务卡片/网格，iPhone/iPad
     // 显示形式管它）；关着时打开应用抽屉。
     UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(edgeHandleTapped:)];
+    // v1.3.22: 轻点必须等拉动手势失败才触发——杜绝拉轮盘松手后又弹后台菜单。
+    [tap requireGestureRecognizerToFail:pan];
     [hit addGestureRecognizer:tap];
     UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                     action:@selector(edgeHandleHold:)];
@@ -502,9 +504,11 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     pan.cancelsTouchesInView=YES;
     [zone addGestureRecognizer:pan];
     // v1.3.19: 轻点热区 = 弹后台切换菜单（与原把手「轻点进后台」一致）。
+    // v1.3.22: 轻点必须等 pan 失败才触发，根除短拉/斜拉松手弹菜单顶掉轮盘。
     UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
                                                                         action:@selector(edgeHandleTapped:)];
     tap.cancelsTouchesInView=NO;
+    [tap requireGestureRecognizerToFail:pan];
     [zone addGestureRecognizer:tap];
     UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                       action:@selector(edgeZoneHold:)];
@@ -514,7 +518,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
     [zone addGestureRecognizer:hold];
     [host addSubview:zone];
     _edgeZoneView=zone;
-    FMLog(@"edge-wheel",@"zone-ready");
+    FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-ready frame=%.0f,%.0f,%.0fx%.0f",
+        frame.origin.x,frame.origin.y,frame.size.width,frame.size.height]);
 }
 
 - (void)teardownEdgeZone {
@@ -533,11 +538,15 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
             _edgeHandleIntent=0;
             _edgeHandlePulledInward=0;
             _edgeZoneStartPoint=location;
+            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-began %.0f,%.0f",location.x,location.y]);
             break;
         case UIGestureRecognizerStateChanged: {
-            // 右缘往里 = 手指向左滑。
+            // 右缘往里 = 手指向左滑。v1.3.22: 意图阈值 9→6（短拉不再落进死区）。
             CGFloat inward=-t.x;
-            if(_edgeHandleIntent==0 && inward>9) _edgeHandleIntent=1;
+            if(_edgeHandleIntent==0 && inward>6) {
+                _edgeHandleIntent=1;
+                FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-intent-pull inward=%.1f",inward]);
+            }
             if(_edgeHandleIntent==1) {
                 if(inward>_edgeHandlePulledInward) _edgeHandlePulledInward=inward;
                 if(!_wheelActive) {
@@ -545,6 +554,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                         // 转盘从手指起始位置长出来；开张那一下轻震一下。
                         if([self beginWheelAtAnchor:_edgeZoneStartPoint])
                             FMHaptic(UIImpactFeedbackStyleLight,.35);
+                        else
+                            FMLog(@"edge-wheel",@"zone-wheel-begin-failed");
                     }
                 } else {
                     [self updateWheelPoint:location];
@@ -563,6 +574,8 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                     [self goHomeSwipe];
                 }
             }
+            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-end intent=%d wheel=%d pulled=%.1f state=%ld",
+                _edgeHandleIntent,(int)_wheelActive,_edgeHandlePulledInward,(long)g.state]);
             _edgeHandleIntent=0;
             break;
         }

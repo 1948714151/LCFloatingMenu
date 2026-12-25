@@ -344,6 +344,7 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     NSString *key=[self valueSliderKeyForTag:slider.tag];
     if(key) {
         CGFloat value=round(slider.value);
+        slider.value=value;
         SetPref(key,@(value));
         FMLog(@"gesture-setting",[NSString stringWithFormat:@"%@=%.1f",key,value]);
     }
