@@ -15,18 +15,6 @@
 const CGFloat FMEdgeHandleHitWidth = 60.0;
 const CGFloat FMEdgeHandleHitHeight = 120.0;
 
-// v1.3.24: 记录手指真实按下点（touchesBegan），不用 pan 的 Began 回调里恒为 0 的位移。
-@interface FMEdgeZoneTouchView : UIView
-@property(nonatomic,assign) CGPoint touchDownPoint;
-@end
-@implementation FMEdgeZoneTouchView
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    UITouch *t=[touches anyObject];
-    if(t) self.touchDownPoint=[t locationInView:self];
-    [super touchesBegan:touches withEvent:event];
-}
-@end
-
 @implementation FMManager (EdgeHandle)
 
 // ---- 位置：左右边 + 沿边高度（0 顶、1 底），存共享偏好，跨启动记住。
@@ -233,15 +221,6 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
         self.isOpen=NO;
         [self removePanel];
     }
-    // v1.3.18.38: 全屏侧边呼出开着 → 把手整个隐身，右缘隐形热区接管呼出
-    //（宽=凸出宽度滑杆值，高避开上下安全区，固定右缘）。拉盘进行中不拆。
-    if([self edgeZoneEnabled]) {
-        if(_wheelActive || _edgeHandleIntent!=0) return;
-        [self teardownEdgeHandle];
-        [self buildEdgeZone];
-        return;
-    }
-    [self teardownEdgeZone];
     // v1.3.18.27: 幂等守卫从「只看尺寸」改成「尺寸 + 主题签名」。把手的描边、
     // 胶囊渐变、投影、玻璃都是建造时按当时的日/夜和主题色画死的，切换日间/夜间
     // 模式（含跟随系统自动切换）只触发 draw 不拆旧，撞在旧守卫上就永远是老颜色。
@@ -303,9 +282,6 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
 }
 
 - (void)teardownEdgeHandle {
-    // v1.3.18.38: 热区和把手二选一，撤把手时连热区一起撤（横屏 parked、
-    // 切换呼出方式、关模块时两个入口都必须清干净）。
-    [self teardownEdgeZone];
     [_edgeHandleHandle removeFromSuperview];
     _edgeHandleHandle=nil;
     _edgeHandleBuiltSize=CGSizeZero;
@@ -475,147 +451,6 @@ const CGFloat FMEdgeHandleHitHeight = 120.0;
                         options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionAllowUserInteraction
                      animations:^{ handle.alpha=1; }
                      completion:nil];
-}
-
-// ---------------------------------------------------------------------------
-// v1.3.18.38: 全屏侧边呼出——「全屏侧边呼出」开关开着（且呼出方式=侧滑轮盘）
-// 时，把手整个隐身，右缘出现一条隐形热区：宽 = 凸出宽度滑杆值（同一根设置，
-// 不新增设置项），高 = 避开顶部状态栏和底部 home 条（安全区自动适配），
-// 固定右缘不做左右跟随。手势与把手同款：按住往里拉出转盘（沿弧滑选、松手
-// 打开、推过黄弧回桌面，「向内拉直接回桌面」开关同样生效）、长按进设置；
-// 轻点不做（防误触）。热区是普通透明视图（不用 FMEdgeHandleHitView——它的
-// pointInside 按胶囊形状收窄，会破坏整条热区）。横屏 parked 时随把手一起撤。
-// ---------------------------------------------------------------------------
-
-- (BOOL)edgeZoneEnabled {
-    return BoolPref(@"edgeZoneEnabled",NO) && [self switchGestureIndex]==2;
-}
-
-// v1.3.27 方案丁：隐藏区改回「隐身把手」——和把手一样，透明热区视图直接挂在
-// overlay 窗口（Normal+75）里，走和把手完全同一条在 App 内实测可收触摸的通道
-// （关掉「全屏侧边呼出」后把手在 App 内能拉出轮盘，走的就是 overlay）。不再开
-// 独立窄条窗口、不再依赖动态层级——v1.3.25/1.3.26 那条路在 App 内只证明了收得到
-// 触摸，轮盘置顶窗口并没有真正显示出来。命中区 = 最右侧整条竖边：宽 = 凸出宽度
-// 滑杆值（下限 30pt）、高 = 避开上下安全区；手势与把手同款：按住往里拉出转盘、
-// 沿弧滑选松手打开、推过黄弧回桌面、长按进设置、轻点进后台。
-- (void)buildEdgeZone {
-    UIView *host=self.overlayView;
-    if(!host || !self.window) return;
-    // v1.3.23: 热区最小命中宽度保底 30pt（不改变任何外观，只让右缘好按到）。
-    CGFloat reach=MAX(30,Clamp(FMHandleFloat(self.window,@"edgeHandleReach",22),12,34));
-    CGFloat top=host.safeAreaInsets.top, bottom=host.safeAreaInsets.bottom;
-    CGFloat height=host.bounds.size.height-top-bottom;
-    if(height<120) return;
-    CGRect frame=CGRectMake(host.bounds.size.width-reach, top, reach, height);
-    // 视图和手势建一次常驻复用（draw 高频进出只改 frame/换容器，不重建）。
-    if(!_edgeZoneView) {
-        FMEdgeZoneTouchView *zone=[[FMEdgeZoneTouchView alloc] initWithFrame:frame];
-        zone.backgroundColor=UIColor.clearColor;
-        zone.accessibilityLabel=@"侧滑轮盘热区";
-        zone.accessibilityHint=@"轻点进后台；按住往里拉出转盘，沿弧滑选，松手打开；推过黄弧回桌面；长按进设置";
-        UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self
-                                                                            action:@selector(edgeZonePan:)];
-        pan.delaysTouchesBegan=NO;
-        pan.delaysTouchesEnded=NO;
-        pan.cancelsTouchesInView=YES;
-        [zone addGestureRecognizer:pan];
-        // v1.3.19: 轻点热区 = 弹后台切换菜单（与原把手「轻点进后台」一致）。
-        // v1.3.22: 轻点必须等 pan 失败才触发，根除短拉/斜拉松手弹菜单顶掉轮盘。
-        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                            action:@selector(edgeHandleTapped:)];
-        tap.cancelsTouchesInView=NO;
-        [tap requireGestureRecognizerToFail:pan];
-        [zone addGestureRecognizer:tap];
-        UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self
-                                                                                          action:@selector(edgeZoneHold:)];
-        hold.minimumPressDuration=FMHoldOpenSeconds();
-        hold.allowableMovement=12;
-        hold.cancelsTouchesInView=NO;
-        [zone addGestureRecognizer:hold];
-        _edgeZoneView=zone;
-    }
-    _edgeZoneView.frame=frame;
-    // 挂在 overlayView 里（和把手同窗口同层）；overlay 换了容器就补挂一次。
-    if(_edgeZoneView.superview!=host) [host addSubview:_edgeZoneView];
-    FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-ready frame=%.0f,%.0f,%.0fx%.0f",
-        frame.origin.x,frame.origin.y,frame.size.width,frame.size.height]);
-}
-
-- (void)teardownEdgeZone {
-    // v1.3.27: 热区在 overlay 里，撤=移出父视图（视图和手势保留复用，指针不清，
-    // 下次 build 直接挂回去）。
-    if(_edgeZoneView.superview) [_edgeZoneView removeFromSuperview];
-}
-- (void)edgeZonePan:(UIPanGestureRecognizer *)g {
-    UIView *host=self.overlayView;
-    if(!host || !_edgeZoneView) return;
-    CGPoint t=[g translationInView:host];
-    CGPoint location=[g locationInView:host];
-    switch(g.state) {
-        case UIGestureRecognizerStateBegan: {
-            _edgeHandleIntent=0;
-            _edgeHandlePulledInward=0;
-            // v1.3.24: touchesBegan 记下的真实按点（转 overlayView 坐标系）。
-            // 上次用 location−translation 因 Began 时 t 恒为 0 完全没生效（圆心内移 60pt）。
-            CGPoint down=((FMEdgeZoneTouchView *)_edgeZoneView).touchDownPoint;
-            CGPoint origin=down.x>0 ? [_edgeZoneView convertPoint:down toView:host]
-                                    : CGPointMake(location.x-t.x,location.y-t.y);
-            _edgeZoneStartPoint=origin;
-            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-began touch=%.0f,%.0f origin=%.0f,%.0f",
-                location.x,location.y,origin.x,origin.y]);
-            break;
-        }
-        case UIGestureRecognizerStateChanged: {
-            // 右缘往里 = 手指向左滑。v1.3.22: 意图阈值 9→6（短拉不再落进死区）。
-            CGFloat inward=-t.x;
-            if(_edgeHandleIntent==0 && inward>6) {
-                _edgeHandleIntent=1;
-                FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-intent-pull inward=%.1f",inward]);
-            }
-            if(_edgeHandleIntent==1) {
-                if(inward>_edgeHandlePulledInward) _edgeHandlePulledInward=inward;
-                if(!_wheelActive) {
-                    if(!FMHandleBool(self.window,@"wheelDirectHome",NO)) {
-                        // 转盘从手指起始位置长出来；开张那一下轻震一下。
-                        if([self beginWheelAtAnchor:_edgeZoneStartPoint])
-                            FMHaptic(UIImpactFeedbackStyleLight,.35);
-                        else
-                            FMLog(@"edge-wheel",@"zone-wheel-begin-failed");
-                    }
-                } else {
-                    [self updateWheelPoint:location];
-                }
-            }
-            break;
-        }
-        case UIGestureRecognizerStateEnded:
-        case UIGestureRecognizerStateCancelled: {
-            if(_edgeHandleIntent==1) {
-                if(_wheelActive) {
-                    [self endWheelAndActivate];
-                } else if(FMHandleBool(self.window,@"wheelDirectHome",NO) && _edgeHandlePulledInward>=14) {
-                    // 「向内拉直接回桌面」开着：不出转盘，拉够 14 点松手回桌面。
-                    FMLog(@"edge-wheel",@"zone-direct-home");
-                    [self goHomeSwipe];
-                }
-            }
-            FMLog(@"edge-wheel",[NSString stringWithFormat:@"zone-pan-end intent=%d wheel=%d pulled=%.1f state=%ld",
-                _edgeHandleIntent,(int)_wheelActive,_edgeHandlePulledInward,(long)g.state]);
-            _edgeHandleIntent=0;
-            break;
-        }
-        default:
-            break;
-    }
-}
-
-- (void)edgeZoneHold:(UILongPressGestureRecognizer *)g {
-    if(g.state!=UIGestureRecognizerStateBegan) return;
-    // 正在拉转盘的按住不算——那是手势，不是设置入口。
-    if(_edgeHandleIntent!=0 || _wheelActive) return;
-    FMHaptic(UIImpactFeedbackStyleHeavy,.9);
-    FMLog(@"edge-wheel",@"zone-hold-open");
-    [self openSettingsPresented];
 }
 
 @end

@@ -215,12 +215,6 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
 // v1.3.18.3: 键与显示条件都按进页时的手机方向解析。
 - (void)addBehaviorRows:(UIStackView *)rows manager:(FMManager *)manager {
     UIWindow *win=self.view.window?:manager.window;
-    // v1.3.18.38: 全屏侧边呼出——把手整个隐身，右缘隐形热区接管呼出。
-    // 宽=凸出宽度滑杆值（同一根设置，不新增滑杆），高避开上下安全区，
-    // 固定右缘；长按热区进设置（把手的长按没了，这是唯一的设置入口之一）。
-    [self add:[self switchRow:manager title:@"全屏侧边呼出（隐身把手）" key:@"edgeZoneEnabled" def:NO tag:69]
-        to:rows group:FMWheelGroupBehavior];
-    [manager note:@"开启后把手隐身：右缘按住往里拉出转盘，长按进设置；热区宽度跟随「把手样式」的凸出宽度滑杆。" in:rows];
     // v1.3.12: 内圈 3-9（默认 5——图标更大更精致；旧值 4/8 夹进新范围，
     // 老配置不用改）。0 = 自动在左端（外圈疏密度跟内圈走）。
     [self add:[self valueRow:manager title:@"轮盘应用数" key:FMHandleKey(win,@"wheelItemCount") min:3 max:9 def:FMHandleFloat(win,@"wheelItemCount",5) tag:FMWheelSliderTagItemCount

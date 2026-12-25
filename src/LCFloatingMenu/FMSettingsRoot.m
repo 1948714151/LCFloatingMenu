@@ -53,48 +53,105 @@ static NSComparisonResult FMCompareVersionTag(NSString *a, NSString *b) {
     [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-// v1.3.18.37: 手动检查更新。点一次发一次请求，读完即弃；v1.3.19: 25 秒超时
-// （大陆访问 GitHub API 时好时坏，15 秒偏紧），失败提示加"稍后再试"。
+// v1.3.28: 手动检查更新改双通道。主通道走 GitHub Releases 网页跳转（不受 API
+// 未登录每小时 60 次/IP 的限流，梯子共享 IP 常被 API 限流导致 403 检查失败），
+// 跟随跳转后最终地址形如 .../releases/tag/1.3.28；若失败再自动用原 API 兜底。
+// 只在用户点击时联网，不轮询、不写盘；失败弹窗列出两通道的具体原因便于排查。
 - (void)checkForUpdate {
     if(self.presentedViewController) return;
-    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:
-        [NSURL URLWithString:FMUpdateLatestAPI]];
-    request.timeoutInterval=25;
-    // GitHub API 对缺 User-Agent 的请求回 403，必须带。
-    [request setValue:@"LCFloatingMenu-UpdateCheck" forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
     UIAlertController *wait=[UIAlertController alertControllerWithTitle:@"正在检查更新…"
         message:nil preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) weakself=self;
+    __weak UIAlertController *weakWait=wait;
+    __block BOOL finished=NO;
+    void (^finish)(NSString *,NSString *,NSString *)=^(NSString *tag,NSString *webErr,NSString *apiErr){
+        if(finished) return;
+        finished=YES;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakself) strongSelf=weakself;
+            UIAlertController *w=weakWait;
+            void (^showResult)(void)=^{
+                if(!strongSelf) return;
+                if(tag.length) {
+                    [strongSelf presentUpdateResultWithTag:tag];
+                } else {
+                    [strongSelf presentAlertTitle:@"检查失败"
+                        message:[NSString stringWithFormat:@"网页通道：%@\nAPI 通道：%@\n\n大陆直连 GitHub 不稳定时，可把梯子切为全局模式或换个节点再试。",
+                            webErr.length?webErr:@"未知错误",apiErr.length?apiErr:@"未执行"]];
+                }
+            };
+            if(w && w.presentingViewController) [w dismissViewControllerAnimated:NO completion:showResult];
+            else showResult();
+        });
+    };
     dispatch_async(dispatch_get_main_queue(), ^{
         __strong typeof(weakself) strongSelf=weakself;
         if(!strongSelf || !strongSelf.isSettingsRootVisible) return;
         if(strongSelf.presentedViewController) return;
         [strongSelf presentViewController:wait animated:YES completion:nil];
     });
+    [self queryLatestTagViaWebPage:^(NSString *tag,NSString *webErr){
+        if(tag.length) { finish(tag,nil,nil); return; }
+        [self queryLatestTagViaAPI:^(NSString *apiTag,NSString *apiErr){
+            if(apiTag.length) finish(apiTag,nil,nil);
+            else finish(nil,webErr,apiErr);
+        }];
+    }];
+}
+- (void)queryLatestTagViaWebPage:(void (^)(NSString *tag,NSString *errorText))completion {
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:FMUpdateReleasesPage]];
+    request.timeoutInterval=15;
+    [request setValue:@"LCFloatingMenu-UpdateCheck" forHTTPHeaderField:@"User-Agent"];
     [[NSURLSession.sharedSession dataTaskWithRequest:request
         completionHandler:^(NSData *data,NSURLResponse *response,NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakself) strongSelf=weakself;
-            if(!strongSelf) return;
-            [wait dismissViewControllerAnimated:NO completion:^{
-                [strongSelf finishUpdateCheckWithData:data error:error];
-            }];
-        });
+        if(error) {
+            completion(nil,[NSString stringWithFormat:@"%@（错误码 %ld）",
+                error.localizedDescription?:@"网络无响应",(long)error.code]);
+            return;
+        }
+        NSHTTPURLResponse *http=[response isKindOfClass:NSHTTPURLResponse.class]?(NSHTTPURLResponse *)response:nil;
+        NSString *finalURL=response.URL.absoluteString?:@"";
+        NSRange range=[finalURL rangeOfString:@"/tag/"];
+        if(http.statusCode==200 && range.location!=NSNotFound) {
+            NSString *tag=[finalURL substringFromIndex:range.location+range.length];
+            NSRange cut=[tag rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]];
+            if(cut.location!=NSNotFound) tag=[tag substringToIndex:cut.location];
+            if(tag.length) { completion(tag,nil); return; }
+        }
+        completion(nil,[NSString stringWithFormat:@"状态码 %ld，最终地址：%@",
+            (long)http.statusCode,finalURL]);
     }] resume];
 }
-- (void)finishUpdateCheckWithData:(NSData *)data error:(NSError *)error {
-    if(error || !data.length) {
-        [self presentAlertTitle:@"检查失败" message:[NSString stringWithFormat:@"%@\n大陆访问 GitHub 时好时坏，请稍后再试。",error.localizedDescription?:@"网络无响应，请检查网络。"]];
-        return;
-    }
-    NSError *parseError=nil;
-    id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
-    NSString *tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
-    if(![tag isKindOfClass:NSString.class] || !tag.length) {
-        [self presentAlertTitle:@"检查失败" message:@"GitHub 返回里没有版本号，请稍后再试。"];
-        return;
-    }
+- (void)queryLatestTagViaAPI:(void (^)(NSString *tag,NSString *errorText))completion {
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:FMUpdateLatestAPI]];
+    request.timeoutInterval=15;
+    [request setValue:@"LCFloatingMenu-UpdateCheck" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [[NSURLSession.sharedSession dataTaskWithRequest:request
+        completionHandler:^(NSData *data,NSURLResponse *response,NSError *error) {
+        if(error) {
+            completion(nil,[NSString stringWithFormat:@"%@（错误码 %ld）",
+                error.localizedDescription?:@"网络无响应",(long)error.code]);
+            return;
+        }
+        NSHTTPURLResponse *http=[response isKindOfClass:NSHTTPURLResponse.class]?(NSHTTPURLResponse *)response:nil;
+        id json=data.length?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+        NSString *tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
+        if([tag isKindOfClass:NSString.class] && tag.length) {
+            completion(tag,nil);
+            return;
+        }
+        id msg=[json isKindOfClass:NSDictionary.class]?json[@"message"]:nil;
+        if([msg isKindOfClass:NSString.class] && [msg length])
+            completion(nil,[NSString stringWithFormat:@"HTTP %ld：%@",(long)http.statusCode,msg]);
+        else
+            completion(nil,[NSString stringWithFormat:@"HTTP %ld，返回内容无版本号",(long)http.statusCode]);
+    }] resume];
+}
+- (void)presentUpdateResultWithTag:(NSString *)tag {
+    if(![tag isKindOfClass:NSString.class] || !tag.length) return;
     if(FMCompareVersionTag(tag,FM_MENU_VERSION)!=NSOrderedDescending) {
         [self presentAlertTitle:@"已是最新版本"
             message:[NSString stringWithFormat:@"当前 v%@ 就是 GitHub 上的最新版本。",FM_MENU_VERSION]];
