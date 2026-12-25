@@ -460,33 +460,45 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     if(wheel.isActive && wheel.previewMode) [wheel cancel];
 }
 
-// ---- v1.3.25: 应用排序页常驻真轮盘预览（方式一：浮在屏幕右侧，进页显示、离开收起）。
+// ---- 应用排序页临时轮盘预览：平时不常驻；勾选收藏/调整排序时弹出并刷新，
+// 停手满 2.5 秒自动收起。顶部「轮盘预览」开关（wheelSortPreviewEnabled）为总开关。
+- (BOOL)canShowSortWheelPreview {
+    if(!BoolPref(@"wheelSortPreviewEnabled",YES) || _wheelActive) return NO;
+    UINavigationController *nav = self.settingsNavigation;
+    // 只在应用排序页本页显示（防离开页面后才执行的延迟回调在其他页弹出）。
+    if(![nav.topViewController isKindOfClass:FMSettingsSectionController.class]) return NO;
+    NSString *key = ((FMSettingsSectionController *)nav.topViewController).sectionKey;
+    return [key isEqualToString:@"apps"];
+}
 - (void)showSortWheelPreview {
-    _sortWheelPreviewActive=NO;
-    if(!BoolPref(@"wheelSortPreviewEnabled",YES) || _wheelActive) return;
-    UIWindow *host=self.settingsWindow?:self.settingsScreen.window;
-    if(!host || host.bounds.size.width<=0) return;
-    LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
+    if(![self canShowSortWheelPreview]) return;
+    UIWindow *host = self.settingsWindow ?: self.settingsScreen.window;
+    if(!host || host.bounds.size.width <= 0) return;
+    LCOrbitWheel *wheel = [LCOrbitWheel sharedWheel];
     if(wheel.isActive && !wheel.previewMode) return;
-    NSArray *items=[self wheelItems];
-    if(items.count==0) return;
-    wheel.previewMode=YES;
+    NSArray *items = [self wheelItems];
+    if(items.count == 0) return;
+    // 递增令牌使上一次 2.5s 回调失效；旧预览由 beginInView 内部 teardown 直接移除（无淡出残影）。
+    _sortWheelPreviewTimerToken++;
+    wheel.previewMode = YES;
     [self applyWheelSettingsTo:wheel];
-    // beginInView 自带 teardown，重复刷新即原地重建（previewMode 无弹入动画不闪）。
     [wheel beginInView:host
                 center:[self wheelPreviewCenterInHost:host]
                  items:items];
-    _sortWheelPreviewActive=YES;
-}
-- (void)refreshSortWheelPreview {
-    if(!_sortWheelPreviewActive) return;
-    [self showSortWheelPreview];
+    _sortWheelPreviewActive = YES;
+    NSUInteger token = _sortWheelPreviewTimerToken;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if(token == self->_sortWheelPreviewTimerToken && self->_sortWheelPreviewActive)
+            [self hideSortWheelPreview];
+    });
 }
 - (void)hideSortWheelPreview {
-    BOOL was=_sortWheelPreviewActive;
-    _sortWheelPreviewActive=NO;
+    _sortWheelPreviewTimerToken++;   // 作废所有待执行的自动隐藏回调
+    BOOL was = _sortWheelPreviewActive;
+    _sortWheelPreviewActive = NO;
     if(!was) return;
-    LCOrbitWheel *wheel=[LCOrbitWheel sharedWheel];
+    LCOrbitWheel *wheel = [LCOrbitWheel sharedWheel];
     if(wheel.isActive && wheel.previewMode) [wheel cancel];
 }
 - (void)sortPreviewSwitchChanged:(UISwitch *)sw {
@@ -494,6 +506,7 @@ static NSDictionary *FMWheelPoolItem(id title, NSDictionary *payload, BOOL runni
     if(sw.isOn) [self showSortWheelPreview];
     else [self hideSortWheelPreview];
 }
+
 
 // ---------------------------------------------------------------------------
 // v1.3: the wheel's life cycle, shared by whoever drives it. The bead no

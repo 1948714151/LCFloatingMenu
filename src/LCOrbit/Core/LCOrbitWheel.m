@@ -73,10 +73,7 @@ static const NSInteger kWheelRunDotTag = 9405;
 // （1.3.7 及以前绿点是图标的子视图，只露出内四分之一的小月牙）。
 // iOS 系统角标（SpringBoard 徽章）同款结构。
 @property(nonatomic, copy) NSArray<UIView *> *iconHolders;
-@property(nonatomic, strong) CAShapeLayer *ringLayer;
 @property(nonatomic, strong) CAShapeLayer *homeArcLayer;
-// v1.3.4: the outer ring's own dashed guide, fainter than the inner one.
-@property(nonatomic, strong) CAShapeLayer *outerRingLayer;
 @property(nonatomic, strong) UIImpactFeedbackGenerator *haptic;
 @property(nonatomic) CGPoint center;
 @property(nonatomic) CGFloat baseAngle;
@@ -422,8 +419,6 @@ static const NSInteger kWheelRunDotTag = 9405;
     [self layoutInSize:self.view.bounds.size];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    self.ringLayer.path = [self ringPath].CGPath;
-    if(self.outerRingLayer) self.outerRingLayer.path = [self outerRingPath].CGPath;
     self.homeArcLayer.path = [self tierArcPathAtRadius:[self outermostRadius] + self.homeGap].CGPath;
     [CATransaction commit];
     CGFloat iconSize = self.iconSize;
@@ -482,23 +477,6 @@ static const NSInteger kWheelRunDotTag = 9405;
     [overlay addSubview:marker];
 }
 
-// v1.3: with a belly scale other than 1 the ring is an ellipse arc — the
-// circular arc squashed along the (always horizontal) bulge axis around the
-// bead, which is exactly where the squashed icons sit.
-- (UIBezierPath *)ringPath {
-    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:self.center
-                                                         radius:self.radius
-                                                     startAngle:self.baseAngle - self.halfAngle
-                                                       endAngle:self.baseAngle + self.halfAngle
-                                                      clockwise:YES];
-    if(self.belly != 1) {
-        CGAffineTransform squash = CGAffineTransformMake(self.belly, 0, 0, 1,
-                                                          self.center.x * (1 - self.belly), 0);
-        [path applyTransform:squash];
-    }
-    return path;
-}
-
 // v1.3.18.20: 黄弧跟手。真机上弧段圆心角固定 45°（半角 22.5°），圆心对准手指
 // 角度，沿自己的轨道（最外圈＋homeGap，即设置里的「黄弧距离」）滑动；没过线不
 // 显示的规则不变。设置页预览（previewMode）画整条弧（铺满图标扇形），拖
@@ -531,8 +509,6 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     self.iconHolders = nil;
     self.backgroundDimView = nil;
     self.backgroundGlassView = nil;
-    self.ringLayer = nil;
-    self.outerRingLayer = nil;
     self.homeArcLayer = nil;
     self.active = NO;
     self.hoverIndex = -1;
@@ -540,32 +516,13 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
 }
 
 - (void)buildRingInView:(UIView *)overlay {
-    // v1.3.23: 用户拍板删掉图标上的虚线引导环（内圈与外圈虚线均不建）；
-    // 黄弧（回桌面提示）保留，功能不变。其余路径对 nil layer 发消息均安全。
-    self.ringLayer = nil;
-    self.outerRingLayer = nil;
-
+    // 只建黄弧（回桌面提示弧）；虚线引导环已彻底移除。
     CAShapeLayer *home = [self tierArcLayerAtRadius:[self outermostRadius] + self.homeGap
                                               color:[UIColor colorWithRed:.98 green:.78 blue:.20 alpha:1]];
     [overlay.layer addSublayer:home];
     self.homeArcLayer = home;
 }
 
-// v1.3.4: the outer guide arc — the inner arc's geometry scaled by
-// outerScale, with the outer's own clamped half angle, same belly squash.
-- (UIBezierPath *)outerRingPath {
-    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:self.center
-                                                         radius:self.radius * self.outerScale
-                                                     startAngle:self.baseAngle - self.outerHalfAngle
-                                                       endAngle:self.baseAngle + self.outerHalfAngle
-                                                      clockwise:YES];
-    if(self.belly != 1) {
-        CGAffineTransform squash = CGAffineTransformMake(self.belly, 0, 0, 1,
-                                                          self.center.x * (1 - self.belly), 0);
-        [path applyTransform:squash];
-    }
-    return path;
-}
 
 - (CAShapeLayer *)tierArcLayerAtRadius:(CGFloat)r color:(UIColor *)color {
     CAShapeLayer *layer = [CAShapeLayer layer];
@@ -742,67 +699,26 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
                        self.center.y + sin(angle) * self.radius);
 }
 
+// v1.3.29: 用户拍板删掉弹出动画——图标直接落位到最终位置（无扩散/缩放/淡入），
+// 背景直接到位；滑选 1.4 倍放大、黄弧逻辑与收起动画保持不变。
+// 黄弧初始透明度：设置页预览恒亮方便看轨道，正式模式由 tier 判定（推到黄弧线才亮）。
 - (void)animateIn {
-    if(self.previewMode) {
-        // A preview simply has to be there: no pop, no spring, nothing to wait
-        // for while a thumb is moving.
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        self.ringLayer.opacity = 1;
-        // The desktop strip normally lights up only once the finger has
-        // crossed into it; a preview has no finger, so it shows from the start
-        // or the "yellow arc distance" slider would move something invisible.
-        self.homeArcLayer.opacity = 1;
-        if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
-        [CATransaction commit];
-        for(UIImageView *image in self.iconViews) {
-            image.alpha = 1;
-        }
-        // v1.3.8: 预览没有弹入动画，容器直接落位（无缩放）。
-        for(UIView *holder in self.iconHolders) {
-            holder.transform = CGAffineTransformIdentity;
-        }
-        // v1.3.13: 预览的背景层也直接到位（不闪）。
-        if(self.backgroundGlassView) self.backgroundGlassView.alpha = 1;
-        if(self.backgroundDimView) self.backgroundDimView.alpha = 1;
-        return;
-    }
     [CATransaction begin];
-    [CATransaction setAnimationDuration:.12];
-    self.ringLayer.opacity = 1;
-    if(self.outerRingLayer) self.outerRingLayer.opacity = 1;
+    [CATransaction setDisableActions:YES];
+    self.homeArcLayer.opacity = self.previewMode ? 1 : 0;
     [CATransaction commit];
-    // v1.3.13: 背景层跟弧线同步淡入（0.16 秒，缓出——微微沉下去的感觉）。
-    [UIView animateWithDuration:.16 delay:0 options:UIViewAnimationOptionCurveEaseOut
-                     animations:^{
+    [UIView performWithoutAnimation:^{
+        for(NSInteger i = 0; i < (NSInteger)self.iconHolders.count; i++) {
+            UIView *holder = self.iconHolders[(NSUInteger)i];
+            holder.center = [self iconCenterAtIndex:i];
+            holder.transform = CGAffineTransformIdentity;
+        }
+        for(UIImageView *image in self.iconViews) image.alpha = 1;
         if(self.backgroundGlassView) self.backgroundGlassView.alpha = 1;
         if(self.backgroundDimView) self.backgroundDimView.alpha = 1;
-    } completion:nil];
-    // v1.3.22: 动画 A——全部图标同一时刻（零 delay、零错峰）从圆心附近一起向外
-    // 扩到最终位置，缓慢同步展出；圆心常规=把手、角落=屏幕角顶点。弹性平淡舒缓
-    //（damping .88、初速 0、时长 .38），不回弹乱晃。
-    CGPoint C = self.center;
-    [self.iconHolders enumerateObjectsUsingBlock:^(UIView *holder, NSUInteger index, BOOL *stop) {
-        CGPoint final = [self iconCenterAtIndex:(NSInteger)index];
-        CGFloat dx = final.x - C.x, dy = final.y - C.y;
-        CGFloat len = (CGFloat)hypot((double)dx, (double)dy);
-        if(len < 1) { dx = -1; dy = 0; len = 1; }
-        CGPoint start = CGPointMake(C.x + dx / len * 24, C.y + dy / len * 24);
-        [UIView performWithoutAnimation:^{
-            holder.center = start;
-            holder.transform = CGAffineTransformMakeScale(.6, .6);
-        }];
-        [UIView animateWithDuration:.38 delay:0
-             usingSpringWithDamping:.88 initialSpringVelocity:.0
-                            options:UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
-            holder.transform = CGAffineTransformIdentity;
-            holder.center = final;
-            UIImageView *image = (index < self.iconViews.count) ? self.iconViews[index] : nil;
-            if(image) image.alpha = 1;
-        } completion:nil];
     }];
 }
+
 
 - (void)updatePoint:(CGPoint)point {
     if(!self.active) return;
@@ -867,7 +783,6 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     BOOL home = self.tier >= 1;
     [CATransaction begin];
     [CATransaction setAnimationDuration:.16];
-    self.ringLayer.opacity = home ? .35 : 1;
     self.homeArcLayer.opacity = home ? 1 : 0;
     [CATransaction commit];
 }
@@ -923,12 +838,10 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     if(!self.active) { [self teardown]; return; }
     UIView *view = self.view;
     NSArray<UIView *> *holders = self.iconHolders;
-    CAShapeLayer *ring = self.ringLayer, *outer = self.outerRingLayer, *home = self.homeArcLayer;
+    CAShapeLayer *home = self.homeArcLayer;
     self.active = NO;
     [CATransaction begin];
     [CATransaction setAnimationDuration:.14];
-    ring.opacity = 0;
-    if(outer) outer.opacity = 0;
     home.opacity = 0;
     [CATransaction commit];
     // v1.3.8: 退场缩放打容器（图标+绿点一起收）。
@@ -948,8 +861,6 @@ static const CGFloat kHomeArcHalfSpan = (CGFloat)(M_PI_4 * .5);   // 45° 弧段
     self.iconHolders = nil;
     self.backgroundDimView = nil;
     self.backgroundGlassView = nil;
-    self.ringLayer = nil;
-    self.outerRingLayer = nil;
     self.homeArcLayer = nil;
     self.hoverIndex = -1;
     self.tier = 0;

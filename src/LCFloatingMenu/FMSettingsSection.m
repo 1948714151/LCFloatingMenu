@@ -12,7 +12,7 @@
         self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     }
     NSDictionary *titles=@{@"appearance":@"显示与外观",@"behavior":@"交互与切换",
-                           @"apps":@"应用管理",@"compatibility":@"应用兼容性",@"diagnostics":@"诊断日志"};
+                           @"apps":@"应用排序",@"compatibility":@"应用兼容性",@"diagnostics":@"诊断日志"};
     self.title=titles[self.sectionKey]?:@"设置";
     self.view.backgroundColor=FMThemeColor(FMColorBackground);
     self.contentScroll=FMSettingsAddScrollView(self);
@@ -46,12 +46,7 @@
         [scroll setContentOffset:CGPointMake(0,MIN(offset,maxY)) animated:NO];
     });
 }
-// v1.3.25: 进入/离开应用排序页时显示/收起真轮盘预览。
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    if([self.sectionKey isEqualToString:@"apps"])
-        [[FMManager shared] showSortWheelPreview];
-}
+// v1.3.29: 进入页面默认不常驻预览；只在调整时临时弹出（停手 2.5 秒自动隐藏）。
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     if([self.sectionKey isEqualToString:@"apps"])

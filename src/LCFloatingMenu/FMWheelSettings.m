@@ -369,7 +369,21 @@ typedef NS_ENUM(NSInteger, FMWheelGroup) {
     s.axis=UILayoutConstraintAxisVertical;
     s.alignment=UIStackViewAlignmentFill;
     [manager settingValueSlider:s title:title key:key min:min max:max def:def tag:tag format:format];
-    return s.arrangedSubviews.count?s.arrangedSubviews.lastObject:[UIView new];
+    UIView *row=s.arrangedSubviews.count?s.arrangedSubviews.lastObject:[UIView new];
+    // v1.3.29: 停手多久淡化（59）/ 淡化透明度（60）拖动时秒数与百分比实时跟手变，
+    // 松手才由 fadeValueReleased: 落值写偏好（拖动中由 valueSliderChanged: 的 tracking 守卫挡写盘）。
+    if(tag==59 || tag==60) {
+        UISlider *slider=(UISlider *)FMFirstSubviewOfClass(row,UISlider.class);
+        if(slider) {
+            slider.continuous=YES;
+            [slider addTarget:self action:@selector(fadeValueReleased:)
+              forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel];
+        }
+    }
+    return row;
+}
+- (void)fadeValueReleased:(UISlider *)slider {
+    [[FMManager shared] valueSliderChanged:slider];
 }
 
 // v1.3.7: 把手样式专用行——和 valueRow 同一底座（manager 的 settingValueSlider），
